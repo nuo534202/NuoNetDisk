@@ -28,6 +28,9 @@ type MinioStorage struct {
 	bucket string
 }
 
+// NewMinioStorage builds the S3 storage client using the minio-go SDK. The
+// endpoint can be any S3-compatible server (RustFS, MinIO, and so on); the
+// SDK only speaks the S3 protocol.
 func NewMinioStorage(endpoint, accessKey, secretKey, bucket string, useSSL bool) (*MinioStorage, error) {
 	client, err := minio.New(endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),

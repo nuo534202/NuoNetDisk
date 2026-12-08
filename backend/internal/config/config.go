@@ -12,11 +12,11 @@ type Config struct {
 	ServerPort  string
 	DatabaseURL string
 
-	MinIOEndpoint  string
-	MinIOAccessKey string
-	MinIOSecretKey string
-	MinIOBucket    string
-	MinIOUseSSL    bool
+	S3Endpoint  string
+	S3AccessKey string
+	S3SecretKey string
+	S3Bucket    string
+	S3UseSSL    bool
 
 	JWTSecret        string
 	JWTAccessExpiry  time.Duration
@@ -43,11 +43,11 @@ func Load() (*Config, error) {
 	cfg := &Config{
 		ServerPort:                getEnv("SERVER_PORT", "8080"),
 		DatabaseURL:               os.Getenv("DATABASE_URL"),
-		MinIOEndpoint:             getEnv("MINIO_ENDPOINT", "localhost:9000"),
-		MinIOAccessKey:            os.Getenv("MINIO_ACCESS_KEY"),
-		MinIOSecretKey:            os.Getenv("MINIO_SECRET_KEY"),
-		MinIOBucket:               getEnv("MINIO_BUCKET", "nuonetdisk"),
-		MinIOUseSSL:               getEnvBool("MINIO_USE_SSL", false),
+		S3Endpoint:                getEnvFallback("S3_ENDPOINT", "MINIO_ENDPOINT", "localhost:9000"),
+		S3AccessKey:               getEnvFallback("S3_ACCESS_KEY", "MINIO_ACCESS_KEY", ""),
+		S3SecretKey:               getEnvFallback("S3_SECRET_KEY", "MINIO_SECRET_KEY", ""),
+		S3Bucket:                  getEnvFallback("S3_BUCKET", "MINIO_BUCKET", "nuonetdisk"),
+		S3UseSSL:                  getEnvBoolFallback("S3_USE_SSL", "MINIO_USE_SSL", false),
 		JWTSecret:                 os.Getenv("JWT_SECRET"),
 		JWTAccessExpiry:           getEnvDuration("JWT_ACCESS_EXPIRY", 15*time.Minute),
 		JWTRefreshExpiry:          getEnvDuration("JWT_REFRESH_EXPIRY", 720*time.Hour),
@@ -82,11 +82,11 @@ func (c *Config) Validate() error {
 	if c.DatabaseURL == "" {
 		return fmt.Errorf("DATABASE_URL is required")
 	}
-	if c.MinIOAccessKey == "" {
-		return fmt.Errorf("MINIO_ACCESS_KEY is required")
+	if c.S3AccessKey == "" {
+		return fmt.Errorf("S3_ACCESS_KEY is required (or legacy MINIO_ACCESS_KEY)")
 	}
-	if c.MinIOSecretKey == "" {
-		return fmt.Errorf("MINIO_SECRET_KEY is required")
+	if c.S3SecretKey == "" {
+		return fmt.Errorf("S3_SECRET_KEY is required (or legacy MINIO_SECRET_KEY)")
 	}
 	if c.JWTSecret == "" {
 		return fmt.Errorf("JWT_SECRET is required")
@@ -126,6 +126,28 @@ func getEnvBool(key string, defaultVal bool) bool {
 		return defaultVal
 	}
 	return b
+}
+
+// getEnvFallback reads the primary S3_* variable and falls back to the legacy
+// MinIO_* name so existing deployments keep working after the storage move.
+func getEnvFallback(primary, legacy, defaultVal string) string {
+	if val := os.Getenv(primary); val != "" {
+		return val
+	}
+	if val := os.Getenv(legacy); val != "" {
+		return val
+	}
+	return defaultVal
+}
+
+func getEnvBoolFallback(primary, legacy string, defaultVal bool) bool {
+	if os.Getenv(primary) != "" {
+		return getEnvBool(primary, defaultVal)
+	}
+	if os.Getenv(legacy) != "" {
+		return getEnvBool(legacy, defaultVal)
+	}
+	return defaultVal
 }
 
 func getEnvInt(key string, defaultVal int) int {

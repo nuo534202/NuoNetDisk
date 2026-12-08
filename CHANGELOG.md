@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- Share links 2.0: share management page, public file/folder browsing, file previews, direct downloads, optional password protection, optional download limits, and shared-folder ZIP downloads.
+- Global search across the drive with type, category, size, and modified-date filters plus sorting.
+- Upload queue with multi-file selection, concurrent uploads, per-file progress, cancel, and retry.
+- Batch operations: multi-select files and folders, then move, soft-delete, or download them as a streaming ZIP archive.
+
+### Security
+
+- MIME types are detected server-side from file content; client-declared Content-Type is no longer trusted.
+- Upload request bodies are capped with `http.MaxBytesReader` before multipart parsing.
+- Preview responses for active content (SVG/HTML/XML) are sandboxed with a restrictive CSP.
+- Share tokens are redacted from request logs.
+- Download and preview filenames use RFC 5987-safe `Content-Disposition` headers.
+
+### Infrastructure
+
+- Replaced MinIO with RustFS 1.0.7 (S3-compatible object store) after MinIO discontinued community images; the backend keeps using the minio-go SDK, its configuration moved to `S3_*` variables with legacy `MINIO_*` names still accepted, and the admin dashboard now reports the store as `services.object_storage`.
+- Added an opt-in PostgreSQL integration test for the search SQL (`E2E_DATABASE_URL`).
+
 ## v0.1.0 (2026-06-17)
 
 ### Features

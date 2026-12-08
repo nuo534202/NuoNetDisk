@@ -36,14 +36,14 @@ func main() {
 	defer dbPool.Close()
 
 	minioStorage, err := storage.NewMinioStorage(
-		cfg.MinIOEndpoint,
-		cfg.MinIOAccessKey,
-		cfg.MinIOSecretKey,
-		cfg.MinIOBucket,
-		cfg.MinIOUseSSL,
+		cfg.S3Endpoint,
+		cfg.S3AccessKey,
+		cfg.S3SecretKey,
+		cfg.S3Bucket,
+		cfg.S3UseSSL,
 	)
 	if err != nil {
-		log.Fatalf("failed to create MinIO storage: %v", err)
+		log.Fatalf("failed to create object storage client: %v", err)
 	}
 
 	runMigrations(dbPool)
@@ -55,6 +55,7 @@ func main() {
 	fileRepo := repository.NewFileRepository(dbPool)
 	folderRepo := repository.NewFolderRepository(dbPool)
 	shareRepo := repository.NewShareRepository(dbPool)
+	searchRepo := repository.NewSearchRepository(dbPool)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(dbPool)
 
 	authService := service.NewAuthService(userRepo, refreshTokenRepo, jwtService, refreshSvc, cfg.JWTAccessExpiry, cfg.JWTRefreshExpiry, cfg.AdminEmail, cfg.AdminPassword)
@@ -64,7 +65,9 @@ func main() {
 	userService := service.NewUserService(userRepo, minioStorage, cfg.AdminEmail)
 	fileService := service.NewFileService(fileRepo, folderRepo, minioStorage, cfg.MaxUploadSize)
 	folderService := service.NewFolderService(folderRepo, fileRepo, minioStorage)
-	shareService := service.NewShareService(shareRepo, fileRepo, folderRepo, cfg.MaxShareTTL)
+	shareService := service.NewShareService(shareRepo, fileRepo, folderRepo, minioStorage, cfg.JWTSecret, cfg.MaxShareTTL)
+	searchService := service.NewSearchService(searchRepo, folderRepo)
+	archiveService := service.NewArchiveService(fileRepo, folderRepo, minioStorage)
 	recycleBinService := service.NewRecycleBinService(fileRepo, folderRepo, minioStorage)
 
 	adminService := service.NewAdminService(userRepo, fileRepo, folderRepo, shareRepo, minioStorage, dbPool, cfg.AdminEmail)
@@ -73,7 +76,9 @@ func main() {
 	userHandler := handler.NewUserHandler(userService)
 	fileHandler := handler.NewFileHandler(fileService)
 	folderHandler := handler.NewFolderHandler(folderService)
-	shareHandler := handler.NewShareHandler(shareService, fileService, folderService)
+	shareHandler := handler.NewShareHandler(shareService, archiveService)
+	searchHandler := handler.NewSearchHandler(searchService)
+	batchHandler := handler.NewBatchHandler(fileService, folderService, archiveService)
 	recycleBinHandler := handler.NewRecycleBinHandler(recycleBinService)
 	adminHandler := handler.NewAdminHandler(adminService)
 
@@ -133,9 +138,26 @@ func main() {
 
 			shares := nonAdmin.Group("/shares")
 			{
+				shares.GET("", shareHandler.List)
 				shares.POST("", shareHandler.Create)
 				shares.DELETE("/:shareId", shareHandler.Revoke)
 				shares.GET("/token/:token", shareHandler.AccessByToken)
+				shares.POST("/token/:token/unlock", shareHandler.Unlock)
+				shares.GET("/token/:token/files/:fileId/download", shareHandler.DownloadFile)
+				shares.GET("/token/:token/files/:fileId/preview", shareHandler.PreviewFile)
+				shares.GET("/token/:token/archive", shareHandler.ArchiveFolder)
+			}
+
+			search := nonAdmin.Group("/search")
+			{
+				search.GET("", searchHandler.Search)
+			}
+
+			batch := nonAdmin.Group("/batch")
+			{
+				batch.POST("/delete", batchHandler.Delete)
+				batch.POST("/move", batchHandler.Move)
+				batch.GET("/archive", batchHandler.Archive)
 			}
 
 			recycleBin := nonAdmin.Group("/recycle-bin")

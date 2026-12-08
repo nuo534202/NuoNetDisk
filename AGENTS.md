@@ -26,7 +26,7 @@ No Chinese in any project file.
 | Backend framework | **Gin** |
 | Frontend | **React** + **TypeScript** |
 | Metadata DB | **PostgreSQL** |
-| File storage | **MinIO** (S3-compatible) |
+| File storage | **RustFS** (S3-compatible, accessed via the minio-go SDK) |
 | Auth | **JWT** |
 
 Start with a backend monolith. Do not introduce microservices.
@@ -56,17 +56,17 @@ If a command does not exist yet, do not pretend it does. Set it up first, then v
 - Uploads and downloads MUST stream via `io.Reader` / `io.Writer`. Never `io.ReadAll`, `ioutil.ReadAll`, or equivalent.
 - File previews must not load entire files into memory.
 - Enforce file size limits during upload (before reading the body).
-- User-supplied filenames must NEVER be used as MinIO object keys. Use internal IDs (UUIDs) or generated paths.
-- MinIO object keys must be opaque — no user-identifiable or path-revealing strings.
+- User-supplied filenames must NEVER be used as object storage keys. Use internal IDs (UUIDs) or generated paths.
+- Object storage keys must be opaque — no user-identifiable or path-revealing strings.
 - All file operations (upload, download, preview, rename, move, delete, restore, share) must check authorization.
 
 ## Database & Storage Boundary
 
 - **PostgreSQL**: metadata only — users, files, folders, permissions, shares, recycle bin state.
-- **MinIO**: raw file objects only.
+- **RustFS (object storage)**: raw file objects only.
 - Do not store file contents in PostgreSQL (no bytea blobs).
 - DB schema must include: object key, size, MIME type, hash (SHA256), owner, parent folder, permissions, delete state, timestamps.
-- MinIO writes and DB transactions are NOT atomic. Handle partial failure explicitly (e.g. upload succeeds but DB insert fails → clean up MinIO object).
+- Object storage writes and DB transactions are NOT atomic. Handle partial failure explicitly (e.g. upload succeeds but DB insert fails → clean up the stored object).
 
 ## Permission & Security Rules
 
@@ -74,23 +74,23 @@ If a command does not exist yet, do not pretend it does. Set it up first, then v
 - Share links must be revocable, expirable, and limited in scope.
 - Unauthorized users must not be able to detect whether a private file exists (no timing or error-message leaks).
 - Folder permission inheritance strategy must be designed explicitly — do not assume flat ownership.
-- Never log JWT tokens, passwords, share tokens, or MinIO credentials.
+- Never log JWT tokens, passwords, share tokens, or object storage credentials.
 - Prevent path traversal attacks on user-supplied filenames and paths.
 - Do not trust client-supplied MIME types — detect server-side.
-- Do not expose internal MinIO object keys or bucket URLs to the frontend.
+- Do not expose internal object storage keys or bucket URLs to the frontend.
 - All authentication and authorization must happen server-side.
-- Deletions are soft-delete by default. Permanent delete removes the MinIO object and requires explicit confirmation.
+- Deletions are soft-delete by default. Permanent delete removes the stored object and requires explicit confirmation.
 - Restore must preserve the original directory structure as much as possible.
-- Deleting a folder must cascade to sub-files and sub-folders in both DB and MinIO operations.
-- Permanent delete must handle MinIO cleanup failures gracefully.
+- Deleting a folder must cascade to sub-files and sub-folders in both DB and object storage operations.
+- Permanent delete must handle object storage cleanup failures gracefully.
 
 ## Recycle Bin Rules
 
 - "Delete" means soft-delete. Move to recycle bin, set `deleted_at`.
-- "Permanent delete" actually removes the MinIO object and the DB record.
+- "Permanent delete" actually removes the stored object and the DB record.
 - Restore from recycle bin must restore the original parent structure.
 - Recycle bin operations still need permission checks.
-- Scheduled cleanup of expired recycle bin items must handle partial MinIO delete failures.
+- Scheduled cleanup of expired recycle bin items must handle partial object-storage delete failures.
 
 ## Dependency Policy
 
@@ -108,7 +108,7 @@ These areas require extra caution and should have test coverage:
 - Permission enforcement (every code path)
 - Share link creation and validation
 - Recycle bin (soft delete, restore, cascade)
-- MinIO object deletion and cleanup after partial failure
+- Object deletion and cleanup after partial failure
 - Database migrations
 - JWT authentication middleware
 - File preview (when implemented)

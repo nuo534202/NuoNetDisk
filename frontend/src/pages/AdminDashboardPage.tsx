@@ -150,10 +150,10 @@ export default function AdminDashboardPage() {
               </span>
             </div>
             <div className={styles.infoRow}>
-              <span className={styles.infoLabel}>MinIO</span>
+              <span className={styles.infoLabel}>Object storage</span>
               <span className={styles.infoValue}>
-                <span className={`${styles.statusDot} ${dashboard?.services.minio ? styles.statusUp : styles.statusDown}`} />
-                {dashboard?.services.minio ? "Healthy" : "Unhealthy"}
+                <span className={`${styles.statusDot} ${dashboard?.services.object_storage ? styles.statusUp : styles.statusDown}`} />
+                {dashboard?.services.object_storage ? "Healthy" : "Unhealthy"}
               </span>
             </div>
             <div className={styles.infoRow}>

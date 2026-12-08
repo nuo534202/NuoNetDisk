@@ -6,11 +6,14 @@ NuoNetDisk is a self-hosted cloud storage platform. Upload, organize, and share 
 
 - **File management** — Upload, download, rename, and organize files in a folder hierarchy.
 - **Folder navigation** — Create folders, drill into subdirectories, and navigate with breadcrumb trails.
-- **Share via links** — Generate share links for files or folders with read/write permissions and optional expiration. Revoke anytime.
+- **Upload queue** — Select multiple files at once and watch each upload's progress; cancel and retry individual uploads.
+- **Global search** — Search names across the entire drive and filter by type, category, size, and modified date.
+- **Batch operations** — Select multiple files and folders to move, delete, or download as a single ZIP archive.
+- **Share links 2.0** — Create share links for files or folders with expiry, an optional password, and an optional download limit. The share page supports folder browsing, previews, file downloads, and downloading the whole folder as ZIP. Manage and revoke links from the Shares page.
 - **Recycle bin** — Deleted files and folders are soft-deleted with automatic expiration. Restore them before they're permanently removed.
 - **Account management** — Register with email and password, update your display name, and manage your session.
 - **JWT authentication** — Login state persists with access + refresh token rotation. Session ends on sign out.
-- **End-to-end self-hosted** — Your data stays on your infrastructure. No data leaves your PostgreSQL and MinIO instances.
+- **End-to-end self-hosted** — Your data stays on your infrastructure. No data leaves your PostgreSQL and RustFS instances.
 
 ## Quick Start
 
@@ -30,13 +33,25 @@ docker compose up -d
 
 Open **http://localhost:3000** in your browser. The first startup may take a minute while the frontend compiles.
 
+> **Storage note:** This stack previously used MinIO, which no longer publishes community images. It now runs RustFS, an S3-compatible object store with the same API and ports (web console at http://localhost:9001). To copy files out of an old MinIO deployment into RustFS, mirror the bucket once with the MinIO client (`mc`) while the old server is temporarily running:
+>
+> ```bash
+> docker run -d --name minio-old -p 19005:9000 \
+>   -e MINIO_ROOT_USER=nuonetdisk -e MINIO_ROOT_PASSWORD=nuonetdisk_dev \
+>   -v nuonetdisk_minio_data:/bitnami/minio/data bitnamilegacy/minio:latest
+> mc alias set old http://localhost:19005 nuonetdisk nuonetdisk_dev
+> mc alias set new http://localhost:9000 nuonetdisk nuonetdisk_dev
+> mc mirror --overwrite old/nuonetdisk new/nuonetdisk
+> docker rm -f minio-old
+> ```
+
 ### What runs inside Docker
 
 | Service | Access | Purpose |
 |---|---|---|
 | Frontend & Admin Panel | http://localhost:3000 | Web interface, Admin Panel |
 | Backend API | http://localhost:8080 | REST API |
-| MinIO Console | http://localhost:9001 | Object storage admin |
+| RustFS Console | http://localhost:9001 | Object storage admin |
 
 ## Admin Panel
 
@@ -55,7 +70,7 @@ After signing in at http://localhost:3000/login, click **Admin Panel** in the to
 
 The admin panel provides:
 - **Project info** — Application name, version, uptime, Go runtime version.
-- **Service health** — Live status indicators for PostgreSQL, MinIO, and the backend server.
+- **Service health** — Live status indicators for PostgreSQL, RustFS, and the backend server.
 - **System resources** — Goroutine count, memory allocation, GC cycles.
 - **Storage statistics** — Total users, files, folders, storage usage, active shares, recycle bin count.
 - **User management** — View all registered users, promote or revoke admin roles.
@@ -68,7 +83,8 @@ The admin panel provides:
 4. Create folders to stay organized — use the **+ New folder** button.
 5. Download files with the download button next to each file entry.
 6. Deleted files go to **Recycle bin** (accessible from the top bar) where you can restore or permanently delete them.
-7. Share files with others by creating share links (API feature — see API documentation for details).
+7. Share files or folders with the share button on any row. Choose an expiry, an optional password, and an optional download limit, then copy the generated link.
+8. Open the **Shares** page to see every link you created, copy it, open it, or revoke it.
 
 ## Default configuration
 
@@ -78,26 +94,30 @@ Default credentials and ports are set in `.env.example`. Change these before any
 |---|---|---|
 | JWT secret | `change-me-in-production` | **Must change before production** |
 | PostgreSQL password | `nuonetdisk_dev` | Change for production |
-| MinIO password | `nuonetdisk_dev` | Change for production |
+| RustFS secret key | `nuonetdisk_dev` | Change for production |
 | Max upload size | 100 MB | Configurable via `MAX_UPLOAD_SIZE` |
 | Recycle bin expiry | 30 days | Configurable via `RECYCLE_BIN_EXPIRY` |
 
 ## Security
 
 - Passwords are hashed with bcrypt.
-- File contents are stored in MinIO, never in the database.
+- File contents are stored in RustFS (S3-compatible object storage), never in the database.
 - All file operations require authentication and authorization.
-- File metadata (names, sizes) is stored in PostgreSQL; actual file objects are opaque keys in MinIO.
-- Uploads are streamed directly to storage — no temporary files on disk.
-- Share links are revocable, expirable, and scoped by permission.
-- Download URLs are served through the backend — MinIO object keys are never exposed to the frontend.
+- File metadata (names, sizes) is stored in PostgreSQL; actual file objects are opaque keys in RustFS.
+- Uploads are streamed directly to storage, with a hard request-body limit enforced before multipart parsing.
+- MIME types are detected server-side from file content instead of trusting client headers.
+- Share links are revocable, expirable, password-protectable, and optionally download-limited.
+- Share passwords are hashed with bcrypt; password-protected share access uses short-lived signed tokens.
+- Preview responses for SVG/XML/HTML are sandboxed with a restrictive Content-Security-Policy.
+- Batch and shared-folder archives are streamed as ZIP without buffering file contents in memory.
+- Download URLs are served through the backend — object storage keys are never exposed to the frontend.
 
 ## Architecture overview
 
 NuoNetDisk uses three storage layers that work together:
 
 - **PostgreSQL** — Stores metadata: users, files, folders, shares, recycle bin state.
-- **MinIO** — Stores the actual file objects (S3-compatible API).
+- **RustFS** — Stores the actual file objects (S3-compatible, MinIO-API-compatible).
 - **Backend (Go/Gin)** — REST API that mediates between the frontend, database, and object storage.
 
 The frontend is a single-page application built with React and TypeScript (Vite).

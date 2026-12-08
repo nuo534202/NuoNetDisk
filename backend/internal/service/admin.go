@@ -59,9 +59,9 @@ type ProjectInfo struct {
 }
 
 type ServiceHealth struct {
-	Database bool `json:"database"`
-	MinIO    bool `json:"minio"`
-	Backend  bool `json:"backend"`
+	Database      bool `json:"database"`
+	ObjectStorage bool `json:"object_storage"`
+	Backend       bool `json:"backend"`
 }
 
 type SystemResources struct {
@@ -98,7 +98,7 @@ func (s *AdminService) GetDashboard(ctx context.Context) (*Dashboard, error) {
 
 	// Service health checks
 	dbOK := s.userRepo.Ping(ctx) == nil
-	minioOK := s.storage.HealthCheck(ctx) == nil
+	storageOK := s.storage.HealthCheck(ctx) == nil
 
 	// System resources
 	var m runtime.MemStats
@@ -120,9 +120,9 @@ func (s *AdminService) GetDashboard(ctx context.Context) (*Dashboard, error) {
 			GoVersion: runtime.Version(),
 		},
 		Services: ServiceHealth{
-			Database: dbOK,
-			MinIO:    minioOK,
-			Backend:  true,
+			Database:      dbOK,
+			ObjectStorage: storageOK,
+			Backend:       true,
 		},
 		System: SystemResources{
 			NumGoroutine:     runtime.NumGoroutine(),

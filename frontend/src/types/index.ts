@@ -51,11 +51,100 @@ export interface ShareLink {
   user_id: string;
   resource_type: "file" | "folder";
   resource_id: string;
+  resource_name: string;
   token: string;
   permission: "read" | "write";
+  password_protected: boolean;
+  max_downloads: number | null;
+  download_count: number;
   expires_at: string | null;
   is_revoked: boolean;
+  is_expired: boolean;
   created_at: string;
+}
+
+export interface SharedShareInfo {
+  token: string;
+  resource_type: "file" | "folder";
+  resource_name?: string;
+  permission: "read" | "write";
+  expires_at?: string | null;
+  password_protected: boolean;
+}
+
+export interface SharedFile {
+  id: string;
+  name: string;
+  size: number;
+  mime_type: string;
+  parent_folder_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SharedFolder {
+  id: string;
+  name: string;
+  parent_folder_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SharedItem {
+  type: "file" | "folder";
+  file?: SharedFile;
+  folder?: SharedFolder;
+}
+
+export interface SharedResource {
+  type: "file" | "folder";
+  file?: SharedFile;
+  folder?: SharedFolder;
+  breadcrumbs?: AncestorFolder[];
+  items?: SharedItem[];
+}
+
+export interface SharedResourceResponse {
+  share: SharedShareInfo;
+  requires_password: boolean;
+  resource?: SharedResource;
+}
+
+export interface UnlockShareResponse {
+  access_token: string;
+  expires_in: number;
+}
+
+export interface SearchResultItem {
+  type: "file" | "folder";
+  id: string;
+  name: string;
+  size: number | null;
+  mime_type?: string;
+  parent_folder_id: string | null;
+  location: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export type SearchResponse = PaginatedResponse<SearchResultItem>;
+
+export type BatchItemType = "file" | "folder";
+
+export interface BatchItem {
+  type: BatchItemType;
+  id: string;
+}
+
+export interface BatchFailure {
+  type: BatchItemType;
+  id: string;
+  code: string;
+}
+
+export interface BatchResult {
+  succeeded: number;
+  failed: BatchFailure[];
 }
 
 export interface PaginatedResponse<T> {
@@ -88,7 +177,7 @@ export interface DashboardData {
   };
   services: {
     database: boolean;
-    minio: boolean;
+    object_storage: boolean;
     backend: boolean;
   };
   system: {

@@ -64,7 +64,7 @@ func (s *RecycleBinService) PermanentDeleteFile(ctx context.Context, fileID uuid
 	}
 
 	if err := s.storage.Delete(ctx, file.ObjectKey); err != nil {
-		log.Printf("failed to delete MinIO object %s: %v", file.ObjectKey, err)
+		log.Printf("failed to delete object %s: %v", file.ObjectKey, err)
 	}
 
 	return s.fileRepo.HardDelete(ctx, fileID)
@@ -112,7 +112,7 @@ func (s *RecycleBinService) PermanentDeleteFolder(ctx context.Context, folderID 
 
 	for _, key := range objectKeys {
 		if err := s.storage.Delete(ctx, key); err != nil {
-			log.Printf("failed to delete MinIO object %s: %v", key, err)
+			log.Printf("failed to delete object %s: %v", key, err)
 		}
 	}
 
