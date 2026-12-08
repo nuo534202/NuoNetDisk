@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -38,6 +41,10 @@ func NewFileService(
 		storage:    minioStorage,
 		maxSize:    maxUploadSize,
 	}
+}
+
+func (s *FileService) MaxUploadSize() int64 {
+	return s.maxSize
 }
 
 type FileDTO struct {
@@ -101,11 +108,20 @@ func (s *FileService) Upload(ctx context.Context, userID uuid.UUID, fileHeader *
 	}
 	defer file.Close()
 
+	// Sniff the first bytes server-side; never trust the client-declared
+	// Content-Type. The sniffed prefix is fed back into the upload stream.
+	prefix := make([]byte, 512)
+	n, readErr := io.ReadFull(file, prefix)
+	if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+		return nil, fmt.Errorf("failed to read uploaded file: %w", readErr)
+	}
+	prefix = prefix[:n]
+	mimeType := detectMimeType(fileHeader.Filename, prefix)
+
 	objectKey := fmt.Sprintf("objects/%s", uuid.New().String())
 	hasher := sha256.New()
-	teeReader := io.TeeReader(file, hasher)
-
-	mimeType := detectMimeType(fileHeader.Filename, fileHeader.Header.Get("Content-Type"))
+	content := io.MultiReader(bytes.NewReader(prefix), file)
+	teeReader := io.TeeReader(content, hasher)
 
 	if err := s.storage.Upload(ctx, objectKey, teeReader, fileHeader.Size, mimeType); err != nil {
 		return nil, fmt.Errorf("failed to upload to storage: %w", err)
@@ -125,7 +141,7 @@ func (s *FileService) Upload(ctx context.Context, userID uuid.UUID, fileHeader *
 
 	if err := s.fileRepo.Insert(ctx, fileModel); err != nil {
 		if cleanupErr := s.storage.Delete(ctx, objectKey); cleanupErr != nil {
-			log.Printf("failed to clean up MinIO object %s after DB insert failure: %v", objectKey, cleanupErr)
+			log.Printf("failed to clean up object %s after DB insert failure: %v", objectKey, cleanupErr)
 		}
 		return nil, err
 	}
@@ -231,12 +247,8 @@ func (s *FileService) ListFiles(ctx context.Context, userID uuid.UUID, folderID 
 	return dtos, total, nil
 }
 
-func detectMimeType(filename, declared string) string {
-	if declared != "" && declared != "application/octet-stream" {
-		return declared
-	}
-
-	ext := strings.ToLower(filename[strings.LastIndex(filename, ".")+1:])
+func detectMimeType(filename string, prefix []byte) string {
+	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(filename), "."))
 	mimeMap := map[string]string{
 		"jpg":  "image/jpeg",
 		"jpeg": "image/jpeg",
@@ -263,9 +275,30 @@ func detectMimeType(filename, declared string) string {
 		"csv":  "text/csv",
 	}
 
-	if mime, ok := mimeMap[ext]; ok {
-		return mime
+	extensionMime := mimeMap[ext]
+	sniffed := http.DetectContentType(prefix)
+
+	// Office documents are ZIP containers, so the sniffer only sees
+	// application/zip. Prefer the (server-side) extension mapping for them.
+	switch ext {
+	case "doc", "docx", "xls", "xlsx", "ppt", "pptx":
+		if extensionMime != "" {
+			return extensionMime
+		}
 	}
 
+	if sniffed != "application/octet-stream" {
+		if strings.HasPrefix(sniffed, "text/plain") || strings.HasPrefix(sniffed, "text/xml") {
+			if extensionMime != "" {
+				return extensionMime
+			}
+			return "text/plain"
+		}
+		return sniffed
+	}
+
+	if extensionMime != "" {
+		return extensionMime
+	}
 	return "application/octet-stream"
 }

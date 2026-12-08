@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -13,16 +15,14 @@ import (
 )
 
 type ShareHandler struct {
-	shareService  *service.ShareService
-	fileService   *service.FileService
-	folderService *service.FolderService
+	shareService   *service.ShareService
+	archiveService *service.ArchiveService
 }
 
-func NewShareHandler(shareService *service.ShareService, fileService *service.FileService, folderService *service.FolderService) *ShareHandler {
+func NewShareHandler(shareService *service.ShareService, archiveService *service.ArchiveService) *ShareHandler {
 	return &ShareHandler{
-		shareService:  shareService,
-		fileService:   fileService,
-		folderService: folderService,
+		shareService:   shareService,
+		archiveService: archiveService,
 	}
 }
 
@@ -31,6 +31,26 @@ type createShareRequest struct {
 	ResourceID   string     `json:"resource_id" binding:"required"`
 	Permission   string     `json:"permission" binding:"required"`
 	ExpiresAt    *time.Time `json:"expires_at"`
+	Password     *string    `json:"password"`
+	MaxDownloads *int       `json:"max_downloads"`
+}
+
+func (h *ShareHandler) List(c *gin.Context) {
+	userID := getUserID(c)
+	if userID == nil {
+		return
+	}
+
+	links, err := h.shareService.ListByUser(c.Request.Context(), *userID)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+
+	httputil.RespondJSON(c, http.StatusOK, gin.H{
+		"items": links,
+		"total": len(links),
+	})
 }
 
 func (h *ShareHandler) Create(c *gin.Context) {
@@ -73,12 +93,19 @@ func (h *ShareHandler) Create(c *gin.Context) {
 		return
 	}
 
+	password := ""
+	if req.Password != nil {
+		password = *req.Password
+	}
+
 	result, err := h.shareService.CreateShareLink(c.Request.Context(), service.CreateShareInput{
 		UserID:       *userID,
 		ResourceType: resourceType,
 		ResourceID:   resourceID,
 		Permission:   permission,
 		ExpiresAt:    req.ExpiresAt,
+		Password:     password,
+		MaxDownloads: req.MaxDownloads,
 	})
 	if err != nil {
 		httputil.RespondServiceError(c, err)
@@ -115,28 +142,114 @@ func (h *ShareHandler) AccessByToken(c *gin.Context) {
 		return
 	}
 
-	link, err := h.shareService.GetByToken(c.Request.Context(), token)
+	var folderID *uuid.UUID
+	if folderIDStr := c.Query("folder_id"); folderIDStr != "" {
+		parsed, err := uuid.Parse(folderIDStr)
+		if err != nil {
+			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid folder_id")
+			return
+		}
+		folderID = &parsed
+	}
+
+	view, err := h.shareService.GetSharedView(c.Request.Context(), token, c.Query("access"), folderID)
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return
 	}
 
-	if link.ResourceType == model.ResourceTypeFile {
-		file, err := h.fileService.GetFile(c.Request.Context(), link.ResourceID, link.UserID)
-		if err != nil {
-			httputil.RespondError(c, http.StatusNotFound, "NOT_FOUND", "Shared resource not found")
-			return
-		}
-		httputil.RespondJSON(c, http.StatusOK, file)
+	httputil.RespondJSON(c, http.StatusOK, view)
+}
+
+type unlockShareRequest struct {
+	Password string `json:"password" binding:"required"`
+}
+
+func (h *ShareHandler) Unlock(c *gin.Context) {
+	token := c.Param("token")
+	if token == "" {
+		httputil.RespondError(c, http.StatusNotFound, "NOT_FOUND", "Share link not found")
+		return
+	}
+
+	var req unlockShareRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Password is required")
+		return
+	}
+
+	accessToken, expiresIn, err := h.shareService.Unlock(c.Request.Context(), token, req.Password)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+
+	httputil.RespondJSON(c, http.StatusOK, gin.H{
+		"access_token": accessToken,
+		"expires_in":   expiresIn,
+	})
+}
+
+func (h *ShareHandler) DownloadFile(c *gin.Context) {
+	h.openFile(c, true)
+}
+
+func (h *ShareHandler) PreviewFile(c *gin.Context) {
+	h.openFile(c, false)
+}
+
+func (h *ShareHandler) openFile(c *gin.Context, countDownload bool) {
+	token := c.Param("token")
+	fileID, err := uuid.Parse(c.Param("fileId"))
+	if err != nil {
+		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid file ID")
+		return
+	}
+
+	reader, fileName, fileSize, mimeType, err := h.shareService.OpenSharedFile(
+		c.Request.Context(), token, fileID, c.Query("access"), countDownload,
+	)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	defer reader.Close()
+
+	disposition := "attachment"
+	if !countDownload {
+		disposition = "inline"
+	}
+	c.Header("Content-Disposition", httputil.ContentDisposition(disposition, fileName))
+	c.Header("Content-Length", strconv.FormatInt(fileSize, 10))
+	if countDownload {
+		mimeType = "application/octet-stream"
+		c.Header("X-Content-Type-Options", "nosniff")
 	} else {
-		folders, err := h.folderService.ListByParent(c.Request.Context(), link.UserID, &link.ResourceID)
-		if err != nil {
-			httputil.RespondError(c, http.StatusNotFound, "NOT_FOUND", "Shared resource not found")
-			return
-		}
-		httputil.RespondJSON(c, http.StatusOK, gin.H{
-			"folder_id": link.ResourceID,
-			"contents":  folders,
-		})
+		applyPreviewHeaders(c, mimeType)
+	}
+	c.DataFromReader(http.StatusOK, fileSize, mimeType, reader, nil)
+}
+
+func (h *ShareHandler) ArchiveFolder(c *gin.Context) {
+	token := c.Param("token")
+
+	userID, folderID, _, err := h.shareService.GetSharedFolderForArchive(c.Request.Context(), token, c.Query("access"))
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+
+	plan, err := h.archiveService.PlanFolderArchive(c.Request.Context(), userID, folderID)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+
+	c.Header("Content-Type", "application/zip")
+	c.Header("Content-Disposition", httputil.ContentDisposition("attachment", plan.Filename))
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Status(http.StatusOK)
+	if err := h.archiveService.Write(c.Request.Context(), c.Writer, plan); err != nil {
+		log.Printf("failed to stream shared archive: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import ProfilePage from "./pages/ProfilePage";
 import RecycleBinPage from "./pages/RecycleBinPage";
+import SharesPage from "./pages/SharesPage";
 import SharedPage from "./pages/SharedPage";
 import AdminDashboardPage from "./pages/AdminDashboardPage";
 import AdminUserManagementPage from "./pages/AdminUserManagementPage";
@@ -146,6 +147,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <RecycleBinPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/shares"
+        element={
+          <ProtectedRoute>
+            <SharesPage />
           </ProtectedRoute>
         }
       />

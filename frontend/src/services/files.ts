@@ -1,4 +1,4 @@
-import { api, getDownloadUrl } from "./api";
+import { api, getDownloadUrl, uploadFileWithProgress } from "./api";
 import type { File as AppFile, PaginatedResponse } from "../types";
 
 export const fileService = {
@@ -18,6 +18,17 @@ export const fileService = {
     formData.append("file", file);
     if (parentFolderId) formData.append("parent_folder_id", parentFolderId);
     return api.upload<AppFile>("/files", formData);
+  },
+
+  uploadWithProgress: (
+    file: File,
+    parentFolderId: string | null,
+    onProgress: (loaded: number, total: number) => void
+  ) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (parentFolderId) formData.append("parent_folder_id", parentFolderId);
+    return uploadFileWithProgress<AppFile>("/files", formData, onProgress);
   },
 
   get: (fileId: string) => api.get<AppFile>(`/files/${fileId}`),

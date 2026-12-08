@@ -11,9 +11,17 @@ import (
 func redactSensitivePaths(path string) string {
 	parts := strings.Split(path, "/")
 	for i, part := range parts {
-		if part == "shares" && i+1 < len(parts) {
-			parts[i+1] = ":token"
+		if part != "shares" || i+1 >= len(parts) {
+			continue
 		}
+		if parts[i+1] == "token" && i+2 < len(parts) {
+			// /shares/token/{token}/... — the token is the secret.
+			parts[i+2] = ":token"
+			continue
+		}
+		// /shares/{shareId}/... — share IDs are not secrets, but redact for
+		// consistency with the existing log format.
+		parts[i+1] = ":token"
 	}
 	return strings.Join(parts, "/")
 }

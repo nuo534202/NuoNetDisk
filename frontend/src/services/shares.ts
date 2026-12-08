@@ -1,11 +1,53 @@
-import { api } from "./api";
-import type { ShareLink } from "../types";
+import { api, apiUrl } from "./api";
+import type {
+  ShareLink,
+  SharedResourceResponse,
+  UnlockShareResponse,
+} from "../types";
+
+function tokenPath(token: string): string {
+  return `/shares/token/${encodeURIComponent(token)}`;
+}
+
+function withAccess(path: string, access?: string | null): string {
+  if (!access) return path;
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}access=${encodeURIComponent(access)}`;
+}
 
 export const shareService = {
-  create: (data: { resource_type: "file" | "folder"; resource_id: string; permission: "read" | "write"; expires_at?: string | null }) =>
-    api.post<ShareLink>("/shares", data),
+  list: () => api.get<{ items: ShareLink[]; total: number }>("/shares"),
+
+  create: (data: {
+    resource_type: "file" | "folder";
+    resource_id: string;
+    permission: "read" | "write";
+    expires_at?: string | null;
+    password?: string;
+    max_downloads?: number | null;
+  }) => api.post<ShareLink>("/shares", data),
 
   revoke: (shareId: string) => api.del<void>(`/shares/${shareId}`),
 
-  accessByToken: (token: string) => api.get<unknown>(`/shares/token/${token}`),
+  access: (token: string, access?: string | null, folderId?: string | null) => {
+    const params = new URLSearchParams();
+    if (access) params.set("access", access);
+    if (folderId) params.set("folder_id", folderId);
+    const qs = params.toString();
+    return api.get<SharedResourceResponse>(`${tokenPath(token)}${qs ? `?${qs}` : ""}`);
+  },
+
+  unlock: (token: string, password: string) =>
+    api.post<UnlockShareResponse>(`${tokenPath(token)}/unlock`, { password }),
+
+  fileDownloadUrl: (token: string, fileId: string, access?: string | null) =>
+    withAccess(apiUrl(`${tokenPath(token)}/files/${fileId}/download`), access),
+
+  filePreviewUrl: (token: string, fileId: string, access?: string | null) =>
+    withAccess(apiUrl(`${tokenPath(token)}/files/${fileId}/preview`), access),
+
+  archiveUrl: (token: string, access?: string | null) =>
+    withAccess(apiUrl(`${tokenPath(token)}/archive`), access),
+
+  pageUrl: (token: string) => `${window.location.origin}/s/${token}`,
 };

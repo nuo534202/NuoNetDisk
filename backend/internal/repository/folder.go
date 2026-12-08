@@ -81,6 +81,32 @@ func (r *FolderRepository) GetByNameAndParent(ctx context.Context, userID uuid.U
 	return folder, nil
 }
 
+func (r *FolderRepository) ListByIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]*model.Folder, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	query := `
+		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
+		FROM folders WHERE user_id = $1 AND id = ANY($2) AND is_deleted = FALSE`
+	rows, err := r.pool.Query(ctx, query, userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var folders []*model.Folder
+	for rows.Next() {
+		f := &model.Folder{}
+		if err := rows.Scan(&f.ID, &f.UserID, &f.Name, &f.ParentFolderID,
+			&f.IsDeleted, &f.DeletedAt, &f.Version, &f.CreatedAt, &f.UpdatedAt); err != nil {
+			return nil, err
+		}
+		folders = append(folders, f)
+	}
+	return folders, rows.Err()
+}
+
 func (r *FolderRepository) ListByParent(ctx context.Context, userID uuid.UUID, parentID *uuid.UUID) ([]*model.Folder, error) {
 	query := `
 		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
@@ -248,13 +274,13 @@ func (r *FolderRepository) Restore(ctx context.Context, id uuid.UUID, userID uui
 	return nil
 }
 
-type ancestorRow struct {
+type AncestorRow struct {
 	ID             uuid.UUID
 	Name           string
 	ParentFolderID *uuid.UUID
 }
 
-func (r *FolderRepository) GetAncestors(ctx context.Context, folderID uuid.UUID, userID uuid.UUID) ([]ancestorRow, error) {
+func (r *FolderRepository) GetAncestors(ctx context.Context, folderID uuid.UUID, userID uuid.UUID) ([]AncestorRow, error) {
 	query := `
 		WITH RECURSIVE ancestors AS (
 			SELECT id, name, parent_folder_id, 0 AS depth
@@ -272,9 +298,9 @@ func (r *FolderRepository) GetAncestors(ctx context.Context, folderID uuid.UUID,
 	}
 	defer rows.Close()
 
-	var result []ancestorRow
+	var result []AncestorRow
 	for rows.Next() {
-		var row ancestorRow
+		var row AncestorRow
 		if err := rows.Scan(&row.ID, &row.Name, &row.ParentFolderID); err != nil {
 			return nil, err
 		}
@@ -304,4 +330,82 @@ func (r *FolderRepository) Count(ctx context.Context) (int, error) {
 	var count int
 	err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM folders WHERE is_deleted = false").Scan(&count)
 	return count, err
+}
+
+// FolderDescendant is a folder inside one of the selected root folders. RelPath
+// starts with the root folder's name and uses "/" as the separator.
+type FolderDescendant struct {
+	RootID  uuid.UUID
+	ID      uuid.UUID
+	Name    string
+	RelPath string
+}
+
+// ListDescendants returns every folder under the given roots (inclusive),
+// scoped to the owner. It is used to build ZIP archives.
+func (r *FolderRepository) ListDescendants(ctx context.Context, userID uuid.UUID, rootIDs []uuid.UUID) ([]FolderDescendant, error) {
+	query := `
+		WITH RECURSIVE tree AS (
+			SELECT id, name, parent_folder_id, id AS root_id, name::text AS rel_path, 0 AS depth
+			FROM folders
+			WHERE id = ANY($1) AND user_id = $2 AND is_deleted = FALSE
+			UNION ALL
+			SELECT f.id, f.name, f.parent_folder_id, t.root_id, t.rel_path || '/' || f.name, t.depth + 1
+			FROM folders f
+			JOIN tree t ON f.parent_folder_id = t.id
+			WHERE f.user_id = $2 AND f.is_deleted = FALSE AND t.depth < 64
+		)
+		SELECT root_id, id, name, rel_path FROM tree ORDER BY rel_path`
+	rows, err := r.pool.Query(ctx, query, rootIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var descendants []FolderDescendant
+	for rows.Next() {
+		var d FolderDescendant
+		if err := rows.Scan(&d.RootID, &d.ID, &d.Name, &d.RelPath); err != nil {
+			return nil, err
+		}
+		descendants = append(descendants, d)
+	}
+	return descendants, rows.Err()
+}
+
+// GetFolderPaths returns human-readable paths ("A/B/C") for the given folders.
+// Folders whose ancestor chain is incomplete are omitted from the map.
+func (r *FolderRepository) GetFolderPaths(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]string, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]string{}, nil
+	}
+
+	query := `
+		WITH RECURSIVE chains AS (
+			SELECT id AS origin, name::text AS path, parent_folder_id, 0 AS depth
+			FROM folders
+			WHERE id = ANY($1) AND user_id = $2 AND is_deleted = FALSE
+			UNION ALL
+			SELECT c.origin, f.name || '/' || c.path, f.parent_folder_id, c.depth + 1
+			FROM folders f
+			JOIN chains c ON f.id = c.parent_folder_id
+			WHERE f.user_id = $2 AND f.is_deleted = FALSE AND c.depth < 64
+		)
+		SELECT origin, path FROM chains WHERE parent_folder_id IS NULL`
+	rows, err := r.pool.Query(ctx, query, ids, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	paths := make(map[uuid.UUID]string)
+	for rows.Next() {
+		var id uuid.UUID
+		var path string
+		if err := rows.Scan(&id, &path); err != nil {
+			return nil, err
+		}
+		paths[id] = path
+	}
+	return paths, rows.Err()
 }

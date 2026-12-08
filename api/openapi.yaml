@@ -2,7 +2,7 @@ openapi: "3.0.3"
 info:
   title: NuoNetDisk API
   description: Self-hosted cloud storage API
-  version: "0.1.0"
+  version: "0.2.0"
   contact:
     name: NuoNetDisk Team
 
@@ -209,16 +209,29 @@ components:
         resource_id:
           type: string
           format: uuid
+        resource_name:
+          type: string
+          description: Current name of the shared resource (empty if it no longer exists)
         token:
           type: string
         permission:
           type: string
           enum: [read, write]
+        password_protected:
+          type: boolean
+        max_downloads:
+          type: integer
+          nullable: true
+          description: Maximum number of file downloads (null means unlimited)
+        download_count:
+          type: integer
         expires_at:
           type: string
           format: date-time
           nullable: true
         is_revoked:
+          type: boolean
+        is_expired:
           type: boolean
         created_at:
           type: string
@@ -244,6 +257,252 @@ components:
           type: string
           format: date-time
           nullable: true
+        password:
+          type: string
+          nullable: true
+          maxLength: 128
+          description: Optional password required to open the share
+        max_downloads:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Optional cap on file downloads through this share
+
+    ShareListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShareLink"
+        total:
+          type: integer
+
+    SharedShareInfo:
+      type: object
+      properties:
+        token:
+          type: string
+        resource_type:
+          type: string
+          enum: [file, folder]
+        resource_name:
+          type: string
+          description: Resource name, omitted while the share is locked
+        permission:
+          type: string
+          enum: [read, write]
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        password_protected:
+          type: boolean
+
+    SharedFile:
+      type: object
+      description: File metadata exposed to share recipients (no owner or hash details)
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        mime_type:
+          type: string
+        parent_folder_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SharedFolder:
+      type: object
+      description: Folder metadata exposed to share recipients
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        parent_folder_id:
+          type: string
+          format: uuid
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SharedItem:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [file, folder]
+        file:
+          $ref: "#/components/schemas/SharedFile"
+        folder:
+          $ref: "#/components/schemas/SharedFolder"
+
+    SharedResource:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [file, folder]
+        file:
+          $ref: "#/components/schemas/SharedFile"
+        folder:
+          $ref: "#/components/schemas/SharedFolder"
+        breadcrumbs:
+          type: array
+          description: Folder path inside the share, starting at the shared root
+          items:
+            $ref: "#/components/schemas/AncestorFolder"
+        items:
+          type: array
+          description: Folder contents (folders first, then files)
+          items:
+            $ref: "#/components/schemas/SharedItem"
+
+    SharedResourceResponse:
+      type: object
+      properties:
+        share:
+          $ref: "#/components/schemas/SharedShareInfo"
+        requires_password:
+          type: boolean
+        resource:
+          $ref: "#/components/schemas/SharedResource"
+
+    UnlockShareRequest:
+      type: object
+      required:
+        - password
+      properties:
+        password:
+          type: string
+
+    UnlockShareResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: Short-lived token to append as the access query parameter
+        expires_in:
+          type: integer
+          description: Access token TTL in seconds
+
+    SearchResultItem:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [file, folder]
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+          nullable: true
+          description: File size in bytes (null for folders)
+        mime_type:
+          type: string
+          nullable: true
+        parent_folder_id:
+          type: string
+          format: uuid
+          nullable: true
+        location:
+          type: string
+          description: Human-readable parent folder path (Root for top level)
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SearchResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SearchResultItem"
+        total:
+          type: integer
+        offset:
+          type: integer
+        limit:
+          type: integer
+        has_more:
+          type: boolean
+
+    BatchItem:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          type: string
+          enum: [file, folder]
+        id:
+          type: string
+          format: uuid
+
+    BatchRequest:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/BatchItem"
+        destination_folder_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: Move destination (null moves to the root)
+
+    BatchFailure:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: [file, folder]
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+
+    BatchResult:
+      type: object
+      properties:
+        succeeded:
+          type: integer
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/BatchFailure"
 
     PaginatedFiles:
       type: object
@@ -1111,6 +1370,27 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   /shares:
+    get:
+      tags:
+        - Shares
+      summary: List share links owned by the current user
+      operationId: listShareLinks
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Share links
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShareListResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
     post:
       tags:
         - Shares
@@ -1193,17 +1473,198 @@ paths:
           required: true
           schema:
             type: string
+        - name: access
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Access token returned by the unlock endpoint for password-protected shares
+        - name: folder_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+          description: Subfolder to browse inside a shared folder
       responses:
         "200":
-          description: Shared resource info (file metadata or folder contents)
+          description: Shared resource info, or a password prompt when the share is locked
           content:
             application/json:
               schema:
-                oneOf:
-                  - $ref: "#/components/schemas/File"
-                  - $ref: "#/components/schemas/Folder"
+                $ref: "#/components/schemas/SharedResourceResponse"
+        "404":
+          description: Share link not found, expired, revoked, or exhausted (generic 404)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /shares/token/{token}/unlock:
+    post:
+      tags:
+        - Shares
+      summary: Unlock a password-protected share
+      operationId: unlockShare
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UnlockShareRequest"
+      responses:
+        "200":
+          description: Short-lived access token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnlockShareResponse"
+        "401":
+          description: Wrong password
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Share link not found or expired (generic 404)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /shares/token/{token}/files/{fileId}/download:
+    get:
+      tags:
+        - Shares
+      summary: Download a file through a share link
+      operationId: downloadSharedFile
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: access
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File content stream
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Share password required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: File not available through this share (generic 404)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /shares/token/{token}/files/{fileId}/preview:
+    get:
+      tags:
+        - Shares
+      summary: Preview a file through a share link
+      operationId: previewSharedFile
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: fileId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: access
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: File content streamed inline
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Share password required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: File not available through this share (generic 404)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /shares/token/{token}/archive:
+    get:
+      tags:
+        - Shares
+      summary: Download a shared folder as a ZIP archive
+      operationId: archiveSharedFolder
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: access
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ZIP archive stream
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Share is not a folder
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Share password required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Shared folder not found (generic 404)
           content:
             application/json:
               schema:
@@ -1382,6 +1843,215 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /search:
+    get:
+      tags:
+        - Search
+      summary: Search files and folders across the user's drive
+      operationId: searchDrive
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 200
+          description: Case-insensitive substring match on names. Empty returns nothing unless a filter is set.
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [all, file, folder]
+            default: all
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [image, video, audio, document, archive, other]
+          description: File category filter (excludes folders)
+        - name: size_min
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: size_max
+          in: query
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: updated_after
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: updated_before
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [name, size, created_at, updated_at]
+            default: name
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SearchResponse"
+        "400":
+          description: Invalid query parameters
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /batch/delete:
+    post:
+      tags:
+        - Batch
+      summary: Soft-delete multiple files and folders
+      operationId: batchDelete
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchRequest"
+      responses:
+        "200":
+          description: Per-item batch result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /batch/move:
+    post:
+      tags:
+        - Batch
+      summary: Move multiple files and folders
+      operationId: batchMove
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchRequest"
+      responses:
+        "200":
+          description: Per-item batch result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchResult"
+        "400":
+          description: Invalid input or invalid destination
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /batch/archive:
+    get:
+      tags:
+        - Batch
+      summary: Download selected files and folders as a streaming ZIP archive
+      operationId: batchArchive
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: files
+          in: query
+          schema:
+            type: string
+          description: Comma-separated file IDs
+        - name: folders
+          in: query
+          schema:
+            type: string
+          description: Comma-separated folder IDs (contents included recursively)
+      responses:
+        "200":
+          description: ZIP archive stream
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Invalid or empty selection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: A selected item was not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /admin/dashboard:
     get:
       tags:
@@ -1414,7 +2084,7 @@ paths:
                     properties:
                       database:
                         type: boolean
-                      minio:
+                      object_storage:
                         type: boolean
                       backend:
                         type: boolean

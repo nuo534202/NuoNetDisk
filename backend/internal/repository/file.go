@@ -227,6 +227,98 @@ func (r *FileRepository) Restore(ctx context.Context, id uuid.UUID, userID uuid.
 	return nil
 }
 
+const fileColumns = `id, user_id, name, object_key, size, mime_type, sha256_hash,
+	parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at`
+
+func scanFile(row pgx.Row) (*model.File, error) {
+	file := &model.File{}
+	err := row.Scan(&file.ID, &file.UserID, &file.Name, &file.ObjectKey, &file.Size, &file.MimeType,
+		&file.SHA256Hash, &file.ParentFolderID, &file.IsDeleted, &file.DeletedAt,
+		&file.Version, &file.CreatedAt, &file.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, model.ErrNotFound
+		}
+		return nil, err
+	}
+	return file, nil
+}
+
+func (r *FileRepository) ListByIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]*model.File, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	query := `SELECT ` + fileColumns + `
+		FROM files WHERE user_id = $1 AND id = ANY($2) AND is_deleted = FALSE`
+	rows, err := r.pool.Query(ctx, query, userID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var files []*model.File
+	for rows.Next() {
+		file, err := scanFile(rows)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	return files, rows.Err()
+}
+
+// FileRecursiveRow is a file found under one of the selected root folders.
+// FolderPath starts with the root folder's name.
+type FileRecursiveRow struct {
+	RootID     uuid.UUID
+	FolderPath string
+	File       *model.File
+}
+
+// ListFilesRecursive returns all non-deleted files under the given root
+// folders, scoped to the owner. It is used to build ZIP archives.
+func (r *FileRepository) ListFilesRecursive(ctx context.Context, userID uuid.UUID, rootIDs []uuid.UUID) ([]FileRecursiveRow, error) {
+	query := `
+		WITH RECURSIVE tree AS (
+			SELECT id, name, parent_folder_id, id AS root_id, name::text AS rel_path, 0 AS depth
+			FROM folders
+			WHERE id = ANY($1) AND user_id = $2 AND is_deleted = FALSE
+			UNION ALL
+			SELECT f.id, f.name, f.parent_folder_id, t.root_id, t.rel_path || '/' || f.name, t.depth + 1
+			FROM folders f
+			JOIN tree t ON f.parent_folder_id = t.id
+			WHERE f.user_id = $2 AND f.is_deleted = FALSE AND t.depth < 64
+		)
+		SELECT t.root_id, t.rel_path, f.id, f.user_id, f.name, f.object_key, f.size, f.mime_type,
+		       f.sha256_hash, f.parent_folder_id, f.is_deleted, f.deleted_at, f.version,
+		       f.created_at, f.updated_at
+		FROM tree t
+		JOIN files f ON f.parent_folder_id = t.id
+		WHERE f.user_id = $2 AND f.is_deleted = FALSE
+		ORDER BY t.rel_path, f.name`
+	rows, err := r.pool.Query(ctx, query, rootIDs, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var result []FileRecursiveRow
+	for rows.Next() {
+		var row FileRecursiveRow
+		file := &model.File{}
+		if err := rows.Scan(&row.RootID, &row.FolderPath,
+			&file.ID, &file.UserID, &file.Name, &file.ObjectKey, &file.Size, &file.MimeType,
+			&file.SHA256Hash, &file.ParentFolderID, &file.IsDeleted, &file.DeletedAt,
+			&file.Version, &file.CreatedAt, &file.UpdatedAt); err != nil {
+			return nil, err
+		}
+		row.File = file
+		result = append(result, row)
+	}
+	return result, rows.Err()
+}
+
 func (r *FileRepository) Count(ctx context.Context) (int, error) {
 	var count int
 	err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM files WHERE is_deleted = false").Scan(&count)

@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -66,6 +66,9 @@ func (h *FileHandler) Upload(c *gin.Context) {
 		return
 	}
 
+	const multipartOverhead = 1 << 20
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, h.fileService.MaxUploadSize()+multipartOverhead)
+
 	var parentFolderID *uuid.UUID
 	if pfIDStr := c.PostForm("parent_folder_id"); pfIDStr != "" {
 		pfID, err := uuid.Parse(pfIDStr)
@@ -78,6 +81,11 @@ func (h *FileHandler) Upload(c *gin.Context) {
 
 	file, err := c.FormFile("file")
 	if err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			httputil.RespondError(c, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "The file exceeds the maximum upload size")
+			return
+		}
 		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "File is required")
 		return
 	}
@@ -131,8 +139,9 @@ func (h *FileHandler) Preview(c *gin.Context) {
 	}
 	defer reader.Close()
 
-	c.Header("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, fileName))
+	c.Header("Content-Disposition", httputil.ContentDisposition("inline", fileName))
 	c.Header("Content-Length", strconv.FormatInt(fileSize, 10))
+	applyPreviewHeaders(c, mimeType)
 	c.DataFromReader(http.StatusOK, fileSize, mimeType, reader, nil)
 }
 
@@ -155,8 +164,9 @@ func (h *FileHandler) Download(c *gin.Context) {
 	}
 	defer reader.Close()
 
-	c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, fileName))
+	c.Header("Content-Disposition", httputil.ContentDisposition("attachment", fileName))
 	c.Header("Content-Length", strconv.FormatInt(fileSize, 10))
+	c.Header("X-Content-Type-Options", "nosniff")
 	c.DataFromReader(http.StatusOK, fileSize, "application/octet-stream", reader, nil)
 }
 

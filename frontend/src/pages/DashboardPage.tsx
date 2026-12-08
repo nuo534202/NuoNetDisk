@@ -3,88 +3,52 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "../store/useAuth";
 import { fileService } from "../services/files";
 import { folderService } from "../services/folders";
+import { batchService } from "../services/batch";
+import { shareService } from "../services/shares";
 import { getAccessToken } from "../services/api";
-import type { File as AppFile, Folder } from "../types";
+import { useUploadQueue } from "../hooks/useUploadQueue";
+import SearchPanel from "../components/SearchPanel";
+import UploadQueuePanel from "../components/UploadQueuePanel";
+import { SvgIcon } from "../components/icons";
+import { ICON_PATHS } from "../components/iconPaths";
+import { formatDate, formatSize, getExtension, getFileType } from "../utils/fileTypes";
+import type {
+  BatchItemType,
+  File as AppFile,
+  Folder,
+  SearchResultItem,
+  ShareLink,
+} from "../types";
 import styles from "./DashboardPage.module.css";
-
-function formatSize(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return `${(bytes / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0)} ${units[i]}`;
-}
-
-function formatDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
-}
-
-function getFileType(ext: string): string {
-  const imageExts = [".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".bmp", ".ico"];
-  const videoExts = [".mp4", ".avi", ".mkv", ".mov", ".wmv", ".flv", ".webm"];
-  const audioExts = [".mp3", ".wav", ".ogg", ".flac", ".aac", ".m4a"];
-  const archiveExts = [".zip", ".rar", ".tar", ".gz", ".7z", ".bz2"];
-  if (imageExts.includes(ext)) return "image";
-  if (videoExts.includes(ext)) return "video";
-  if (audioExts.includes(ext)) return "audio";
-  if (archiveExts.includes(ext)) return "archive";
-  if ([".txt", ".md", ".log", ".rtf"].includes(ext)) return "text";
-  if ([".pdf"].includes(ext)) return "pdf";
-  if ([".doc", ".docx"].includes(ext)) return "word";
-  if ([".xls", ".xlsx", ".csv"].includes(ext)) return "sheet";
-  if ([".ppt", ".pptx"].includes(ext)) return "slide";
-  return "generic";
-}
-
-function SvgIcon({ path, viewBox = "0 0 20 20" }: { path: string; viewBox?: string }) {
-  return (
-    <svg width="18" height="18" viewBox={viewBox} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {path.split("|").map((d, i) => {
-        const isCircle = d.startsWith("circle:");
-        const isRect = d.startsWith("rect:");
-        if (isCircle) {
-          const [cx, cy, r] = d.replace("circle:", "").split(" ").map(Number);
-          return <circle key={i} cx={cx} cy={cy} r={r} />;
-        }
-        if (isRect) {
-          const [x, y, w, h, rx] = d.replace("rect:", "").split(" ").map(Number);
-          return <rect key={i} x={x} y={y} width={w} height={h} rx={rx || 0} />;
-        }
-        return <path key={i} d={d} />;
-      })}
-    </svg>
-  );
-}
-
-const ICON_PATHS = {
-  folder: "M2.5 5.5h6l2-2h7a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z",
-  parentUp: "M10 17V3|M4 9l6-6 6 6",
-  image: "rect:2.5 3.5 15 13 1.5|circle:7 8 1.5|M2.5 13.5l4-4 4 4|M10.5 11.5l2-2 5 4",
-  video: "rect:2.5 3.5 15 13 1.5|M8.5 7.5l5 2.5-5 2.5v-5z",
-  audio: "M10 17a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M13 3l-6 2v10",
-  text: "M4.5 3.5h7l5 5v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z|M11.5 3.5v5h5|M7 9.5h5|M7 12.5h5|M7 15.5h3",
-  pdf: "M4.5 3.5h7l5 5v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z|M11.5 3.5v5h5|M7.5 11V9a2 2 0 1 1 4 0v2|rect:7.5 11 4 3 0.6",
-  word: "M4.5 3.5h7l5 5v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z|M11.5 3.5v5h5|M7.5 14l1.5-5 1 3 1-3 1.5 5",
-  sheet: "M4.5 3.5h7l5 5v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z|M11.5 3.5v5h5|rect:7.5 10 5 5 0.5|M7.5 12.5h5|M10 10v5",
-  slide: "M4.5 3.5h7l5 5v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z|M11.5 3.5v5h5|M7.5 15V9.5h2V15|M10 15v-3h2v3|M12.5 15v-5.5h2V15",
-  archive: "rect:2.5 3.5 15 13 1.5|M7 8.5h6|M7 11.5h6|M10 5.5v3",
-  generic: "M4.5 3.5h7l5 5v8a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1z|M11.5 3.5v5h5",
-  details: "circle:10 10 7.5|M10 14v-4|M10 7v-.5",
-  rename: "M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z",
-  move: "M4 10h9|M13 6l4 4-4 4",
-  download: "M3 15v2a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2|M10 3v10|M6 9l4 4 4-4",
-  delete: "M3.5 5.5h13|M8 5.5V4a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5|M5.5 5.5l.73 10.93a1 1 0 0 0 1 .93h5.54a1 1 0 0 0 1-.93L14.5 5.5",
-} as const;
 
 interface BreadcrumbItem {
   id: string | null;
   name: string;
 }
 
+interface ActionTarget {
+  type: BatchItemType;
+  id: string;
+  name: string;
+}
+
+function selectionKey(type: BatchItemType, id: string): string {
+  return `${type}:${id}`;
+}
+
 function getFileLocation(file: AppFile, crumbs: BreadcrumbItem[]): string {
   if (!file.parent_folder_id) return "Root";
   const path = crumbs.map((c) => c.name).join(" / ");
   return path || "Root";
+}
+
+function errorMessage(err: unknown): string {
+  if (err && typeof err === "object" && "error" in err) {
+    const body = err as { error?: { message?: string } };
+    if (body.error?.message) return body.error.message;
+  }
+  if (err instanceof Error) return err.message;
+  return "Something went wrong. Please try again.";
 }
 
 export default function DashboardPage() {
@@ -94,6 +58,7 @@ export default function DashboardPage() {
   const pathSegments = folderPath ? folderPath.split("/").filter(Boolean) : [];
   const navigate = useNavigate();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
 
   const [files, setFiles] = useState<AppFile[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -101,63 +66,44 @@ export default function DashboardPage() {
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [currentFolderParentId, setCurrentFolderParentId] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
+
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
-  const [uploading, setUploading] = useState(false);
 
-  const [renameTarget, setRenameTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ActionTarget | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [showExtWarning, setShowExtWarning] = useState(false);
   const [pendingRenameValue, setPendingRenameValue] = useState("");
 
-  const [moveTarget, setMoveTarget] = useState<{ type: "file" | "folder"; id: string; name: string } | null>(null);
+  const [moveTargets, setMoveTargets] = useState<ActionTarget[] | null>(null);
   const [moveFolderStack, setMoveFolderStack] = useState<{ id: string | null; name: string }[]>([
     { id: null, name: "Root" },
   ]);
   const [moveFolderList, setMoveFolderList] = useState<Folder[]>([]);
   const [moveLoading, setMoveLoading] = useState(false);
+  const [moveError, setMoveError] = useState("");
 
   const [detailsFile, setDetailsFile] = useState<AppFile | null>(null);
   const [previewFile, setPreviewFile] = useState<AppFile | null>(null);
 
+  const [selected, setSelected] = useState<Map<string, ActionTarget>>(new Map());
+  const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [batchError, setBatchError] = useState("");
+
+  const [shareTarget, setShareTarget] = useState<ActionTarget | null>(null);
+  const [shareExpiry, setShareExpiry] = useState("7d");
+  const [sharePassword, setSharePassword] = useState("");
+  const [shareMaxDownloads, setShareMaxDownloads] = useState("");
+  const [shareCreating, setShareCreating] = useState(false);
+  const [shareResult, setShareResult] = useState<ShareLink | null>(null);
+  const [shareError, setShareError] = useState("");
+  const [copied, setCopied] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+
   const pendingNavRef = useRef<{ id: string; name: string } | null>(null);
   const currentFolderNameRef = useRef("");
-
-  useEffect(() => {
-    if (pendingNavRef.current) {
-      const nav = pendingNavRef.current;
-      pendingNavRef.current = null;
-      setCurrentFolderId(nav.id);
-      currentFolderNameRef.current = nav.name;
-      setResolving(false);
-      return;
-    }
-
-    if (pathSegments.length === 0) {
-      setCurrentFolderId(null);
-      currentFolderNameRef.current = "";
-      setResolving(false);
-      return;
-    }
-
-    setResolving(true);
-    const pathStr = pathSegments.join("/");
-    folderService
-      .resolveByPath(pathStr)
-      .then((result) => {
-        setCurrentFolderId(result.folder.id);
-        currentFolderNameRef.current = result.folder.name;
-        setResolving(false);
-      })
-      .catch(() => {
-        const hash = user?.user_hash;
-        if (hash) {
-          window.history.pushState({}, "", `/${hash}`);
-          window.dispatchEvent(new PopStateEvent("popstate"));
-        }
-        setResolving(false);
-      });
-  }, [folderPath, user?.user_hash]);
 
   const reload = useCallback((fid: string | null) => {
     Promise.all([
@@ -194,11 +140,87 @@ export default function DashboardPage() {
     }
   }, []);
 
+  const reloadTimerRef = useRef<number | null>(null);
+  const scheduleReload = useCallback(() => {
+    if (reloadTimerRef.current) window.clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = window.setTimeout(() => reload(currentFolderId), 400);
+  }, [reload, currentFolderId]);
+
+  useEffect(() => {
+    return () => {
+      if (reloadTimerRef.current) window.clearTimeout(reloadTimerRef.current);
+    };
+  }, []);
+
+  const uploadQueue = useUploadQueue(scheduleReload);
+
+  useEffect(() => {
+    const segments = folderPath ? folderPath.split("/").filter(Boolean) : [];
+
+    // Navigating to the drive root is unambiguous: drop any stale pending
+    // navigation first so it cannot be misapplied later.
+    if (segments.length === 0) {
+      pendingNavRef.current = null;
+      // Route-to-state synchronization; the rest of the effect resolves
+      // folder paths in async callbacks only.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setCurrentFolderId(null);
+      currentFolderNameRef.current = "";
+      setResolving(false);
+      return;
+    }
+
+    if (pendingNavRef.current) {
+      const nav = pendingNavRef.current;
+      pendingNavRef.current = null;
+      setCurrentFolderId(nav.id);
+      currentFolderNameRef.current = nav.name;
+      setResolving(false);
+      return;
+    }
+
+    setResolving(true);
+    const pathStr = segments.join("/");
+    folderService
+      .resolveByPath(pathStr)
+      .then((result) => {
+        setCurrentFolderId(result.folder.id);
+        currentFolderNameRef.current = result.folder.name;
+        setResolving(false);
+      })
+      .catch(() => {
+        const hash = user?.user_hash;
+        if (hash) {
+          window.history.pushState({}, "", `/${hash}`);
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        }
+        setResolving(false);
+      });
+  }, [folderPath, user?.user_hash]);
+
   useEffect(() => {
     if (!resolving) {
+      // Data fetch for the current folder; state updates happen in async callbacks.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       reload(currentFolderId);
     }
   }, [currentFolderId, resolving, reload]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSelected(new Map());
+  }, [currentFolderId]);
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    function handleClick(event: MouseEvent) {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(event.target as Node)) {
+        setSearchOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [searchOpen]);
 
   function navigateToFolder(fid: string | null, fname?: string) {
     const hash = user?.user_hash;
@@ -244,19 +266,11 @@ export default function DashboardPage() {
     }
   }
 
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    try {
-      await fileService.upload(file, currentFolderId || undefined);
-      reload(currentFolderId);
-    } catch {
-      // error handled silently
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
+  function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const selectedFiles = Array.from(e.target.files ?? []);
+    if (selectedFiles.length === 0) return;
+    uploadQueue.enqueue(selectedFiles, currentFolderId);
+    e.target.value = "";
   }
 
   function handleDownload(fileId: string) {
@@ -284,17 +298,12 @@ export default function DashboardPage() {
     }
   }
 
-  function openRename(type: "file" | "folder", id: string, name: string) {
+  function openRename(type: BatchItemType, id: string, name: string) {
     setRenameTarget({ type, id, name });
     setRenameValue(name);
   }
 
-  function getExtension(name: string): string {
-    const dot = name.lastIndexOf(".");
-    return dot > 0 ? name.slice(dot) : "";
-  }
-
-  async function performRename(id: string, type: "file" | "folder", newName: string) {
+  async function performRename(id: string, type: BatchItemType, newName: string) {
     try {
       if (type === "file") {
         await fileService.update(id, { name: newName });
@@ -340,10 +349,29 @@ export default function DashboardPage() {
     setPendingRenameValue("");
   }
 
-  function openMove(type: "file" | "folder", id: string, name: string) {
-    setMoveTarget({ type, id, name });
+  function openMove(type: BatchItemType, id: string, name: string) {
+    setMoveTargets([{ type, id, name }]);
+    resetMoveBrowser();
+  }
+
+  function openBatchMove() {
+    if (selected.size === 0) return;
+    setMoveTargets(Array.from(selected.values()));
+    resetMoveBrowser();
+  }
+
+  function resetMoveBrowser() {
     setMoveFolderStack([{ id: null, name: "Root" }]);
+    setMoveFolderList([]);
+    setMoveError("");
     loadMoveFolders(null);
+  }
+
+  function closeMoveDialog() {
+    setMoveTargets(null);
+    setMoveFolderStack([{ id: null, name: "Root" }]);
+    setMoveFolderList([]);
+    setMoveError("");
   }
 
   function currentMoveFolderId(): string | null {
@@ -375,20 +403,228 @@ export default function DashboardPage() {
   }
 
   async function handleMoveHere() {
-    if (!moveTarget) return;
+    if (!moveTargets || moveTargets.length === 0) return;
     const destFolderId = currentMoveFolderId();
+    setMoveError("");
     try {
-      if (moveTarget.type === "file") {
-        await fileService.update(moveTarget.id, { parent_folder_id: destFolderId });
-      } else {
-        await folderService.update(moveTarget.id, { parent_folder_id: destFolderId });
+      const result = await batchService.move(
+        moveTargets.map((target) => ({ type: target.type, id: target.id })),
+        destFolderId
+      );
+      if (result.succeeded > 0) {
+        reload(currentFolderId);
       }
-      setMoveTarget(null);
-      setMoveFolderStack([{ id: null, name: "Root" }]);
-      setMoveFolderList([]);
-      reload(currentFolderId);
+      if (result.failed.length > 0) {
+        const failedKeys = new Set(
+          result.failed.map((failure) => selectionKey(failure.type, failure.id))
+        );
+        setMoveTargets((current) =>
+          current ? current.filter((target) => failedKeys.has(selectionKey(target.type, target.id))) : null
+        );
+        setSelected((current) => {
+          const next = new Map<string, ActionTarget>();
+          for (const [key, target] of current) {
+            if (failedKeys.has(key)) next.set(key, target);
+          }
+          return next;
+        });
+        setMoveError(`${result.failed.length} item(s) could not be moved.`);
+        return;
+      }
+      setSelected(new Map());
+      closeMoveDialog();
+    } catch (err) {
+      setMoveError(errorMessage(err));
+    }
+  }
+
+  function toggleSelected(type: BatchItemType, id: string, name: string) {
+    setSelected((prev) => {
+      const key = selectionKey(type, id);
+      const next = new Map(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else if (next.size < 100) {
+        next.set(key, { type, id, name });
+      }
+      return next;
+    });
+  }
+
+  function clearSelection() {
+    setSelected(new Map());
+  }
+
+  const viewEntries: ActionTarget[] = [
+    ...folders.map((folder) => ({ type: "folder" as const, id: folder.id, name: folder.name })),
+    ...files.map((file) => ({ type: "file" as const, id: file.id, name: file.name })),
+  ];
+  const allSelected =
+    viewEntries.length > 0 &&
+    viewEntries.every((entry) => selected.has(selectionKey(entry.type, entry.id)));
+
+  function toggleSelectAll() {
+    if (allSelected) {
+      setSelected(new Map());
+      return;
+    }
+    const next = new Map<string, ActionTarget>();
+    for (const entry of viewEntries.slice(0, 100)) {
+      next.set(selectionKey(entry.type, entry.id), entry);
+    }
+    setSelected(next);
+  }
+
+  function handleBatchDownload() {
+    if (selected.size === 0) return;
+    const entries = Array.from(selected.values());
+    const fileIds = entries.filter((entry) => entry.type === "file").map((entry) => entry.id);
+    const folderIds = entries.filter((entry) => entry.type === "folder").map((entry) => entry.id);
+    const a = document.createElement("a");
+    a.href = batchService.archiveUrl(fileIds, folderIds);
+    a.click();
+  }
+
+  async function handleBatchDelete() {
+    if (selected.size === 0) return;
+    setBatchError("");
+    try {
+      const result = await batchService.delete(
+        Array.from(selected.values()).map((entry) => ({ type: entry.type, id: entry.id }))
+      );
+      if (result.succeeded > 0) {
+        reload(currentFolderId);
+      }
+      if (result.failed.length > 0) {
+        const failedKeys = new Set(
+          result.failed.map((failure) => selectionKey(failure.type, failure.id))
+        );
+        setSelected((current) => {
+          const next = new Map<string, ActionTarget>();
+          for (const [key, target] of current) {
+            if (failedKeys.has(key)) next.set(key, target);
+          }
+          return next;
+        });
+        setBatchError(`${result.failed.length} item(s) could not be deleted.`);
+        return;
+      }
+      setBatchDeleteOpen(false);
+      clearSelection();
+    } catch (err) {
+      setBatchError(errorMessage(err));
+    }
+  }
+
+  function openShare(type: BatchItemType, id: string, name: string) {
+    setShareTarget({ type, id, name });
+    setShareResult(null);
+    setShareExpiry("7d");
+    setSharePassword("");
+    setShareMaxDownloads("");
+    setShareError("");
+    setCopied(false);
+  }
+
+  function closeShareDialog() {
+    setShareTarget(null);
+    setShareResult(null);
+    setShareExpiry("7d");
+    setSharePassword("");
+    setShareMaxDownloads("");
+    setShareError("");
+    setCopied(false);
+  }
+
+  function shareExpiresAt(): string | null {
+    const now = Date.now();
+    switch (shareExpiry) {
+      case "1h":
+        return new Date(now + 60 * 60 * 1000).toISOString();
+      case "1d":
+        return new Date(now + 24 * 60 * 60 * 1000).toISOString();
+      case "7d":
+        return new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
+      case "30d":
+        return new Date(now + 30 * 24 * 60 * 60 * 1000).toISOString();
+      default:
+        return null;
+    }
+  }
+
+  async function handleCreateShare(e: FormEvent) {
+    e.preventDefault();
+    if (!shareTarget) return;
+
+    const maxDownloads = shareMaxDownloads.trim() ? Number(shareMaxDownloads) : null;
+    if (maxDownloads !== null && (!Number.isInteger(maxDownloads) || maxDownloads < 1)) {
+      setShareError("Download limit must be a positive whole number.");
+      return;
+    }
+
+    setShareCreating(true);
+    setShareError("");
+    try {
+      const link = await shareService.create({
+        resource_type: shareTarget.type,
+        resource_id: shareTarget.id,
+        permission: "read",
+        expires_at: shareExpiresAt(),
+        password: sharePassword || undefined,
+        max_downloads: maxDownloads,
+      });
+      setShareResult(link);
+    } catch (err) {
+      setShareError(errorMessage(err));
+    } finally {
+      setShareCreating(false);
+    }
+  }
+
+  async function copyShareLink() {
+    if (!shareResult) return;
+    const url = shareService.pageUrl(shareResult.token);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // error handled silently
+      setShareError("Copy failed. Select the link and copy it manually.");
+    }
+  }
+
+  async function handleOpenSearchFolder(item: SearchResultItem) {
+    try {
+      const [folder, ancestors] = await Promise.all([
+        folderService.get(item.id),
+        folderService.getAncestors(item.id),
+      ]);
+      const hash = user?.user_hash;
+      if (!hash) return;
+
+      // Already viewing this folder: navigating would push a duplicate history
+      // entry and leave a stale pendingNavRef behind.
+      if (folder.id === currentFolderId) {
+        setSearchOpen(false);
+        return;
+      }
+
+      const path = ancestors.map((ancestor) => encodeURIComponent(ancestor.name)).join("/");
+      pendingNavRef.current = { id: folder.id, name: folder.name };
+      setSearchOpen(false);
+      navigate(path ? `/${hash}/${path}` : `/${hash}`);
+    } catch {
+      // Keep the panel open when the folder is no longer available.
+    }
+  }
+
+  async function handleOpenSearchFile(item: SearchResultItem) {
+    try {
+      const file = await fileService.get(item.id);
+      setPreviewFile(file);
+      setSearchOpen(false);
+    } catch {
+      // Keep the panel open when the file is no longer available.
     }
   }
 
@@ -427,15 +663,62 @@ export default function DashboardPage() {
           + New Folder
         </button>
         <button className={styles.toolbarBtn} onClick={() => fileInputRef.current?.click()}>
-          {uploading ? "Uploading..." : "Upload File"}
+          Upload Files
         </button>
-        <a href="/recycle-bin" className={styles.recycleBinBtn}>Recycle Bin</a>
+        <div className={styles.searchWrap} ref={searchWrapRef}>
+          <div className={styles.searchBox}>
+            <span className={styles.searchIcon}>
+              <SvgIcon path={ICON_PATHS.search} size={16} />
+            </span>
+            <input
+              className={styles.searchInput}
+              type="search"
+              value={searchQuery}
+              onChange={(event) => {
+                setSearchQuery(event.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  setSearchOpen(false);
+                  event.currentTarget.blur();
+                }
+              }}
+              placeholder="Search files and folders"
+              aria-label="Search files and folders"
+            />
+            {searchQuery && (
+              <button
+                className={styles.searchClear}
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+              >
+                <SvgIcon path={ICON_PATHS.close} size={14} />
+              </button>
+            )}
+          </div>
+
+          {searchOpen && (
+            <SearchPanel
+              query={searchQuery}
+              onClose={() => setSearchOpen(false)}
+              onOpenFolder={handleOpenSearchFolder}
+              onOpenFile={handleOpenSearchFile}
+            />
+          )}
+        </div>
         <input
           ref={fileInputRef}
           className={styles.hiddenInput}
           type="file"
+          multiple
           onChange={handleUpload}
         />
+        <div className={styles.toolbarRight}>
+          <a href="/shares" className={styles.recycleBinBtn}>Shares</a>
+          <a href="/recycle-bin" className={styles.recycleBinBtn}>Recycle Bin</a>
+        </div>
       </div>
 
       <div className={styles.breadcrumb}>
@@ -461,17 +744,44 @@ export default function DashboardPage() {
         ))}
       </div>
 
+      {selected.size > 0 && (
+        <div className={styles.batchBar}>
+          <span className={styles.batchCount}>{selected.size} selected</span>
+          <div className={styles.batchActions}>
+            <button className={styles.batchBtn} onClick={handleBatchDownload}>
+              Download ZIP
+            </button>
+            <button className={styles.batchBtn} onClick={openBatchMove}>
+              Move
+            </button>
+            <button
+              className={`${styles.batchBtn} ${styles.batchDanger}`}
+              onClick={() => {
+                setBatchError("");
+                setBatchDeleteOpen(true);
+              }}
+            >
+              Delete
+            </button>
+            <button className={`${styles.batchBtn} ${styles.batchClear}`} onClick={clearSelection}>
+              Clear
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className={styles.content}>
         {!hasContent && !currentFolderId ? (
           <div className={styles.empty}>
             <div className={styles.emptyIcon}>&#128193;</div>
             <p>This folder is empty</p>
-            <p style={{ fontSize: "0.85rem" }}>Upload a file or create a folder to get started</p>
+            <p style={{ fontSize: "0.85rem" }}>Upload files or create a folder to get started</p>
           </div>
         ) : (
           <div className={styles.gridTable}>
             {currentFolderId && (
               <div className={styles.gridRow} onClick={() => navigateToParent(currentFolderParentId)}>
+                <span className={styles.selectCell}></span>
                 <span className={styles.rowIcon}><SvgIcon path={ICON_PATHS.parentUp} /></span>
                 <span className={styles.rowName} style={{ fontStyle: "italic", color: "var(--muted)" }}>..</span>
                 <span className={styles.rowSize}></span>
@@ -483,6 +793,15 @@ export default function DashboardPage() {
             {hasContent && (
               <>
                 <div className={styles.gridHeader}>
+                  <span className={styles.selectCell}>
+                    <input
+                      type="checkbox"
+                      className={styles.checkbox}
+                      checked={allSelected}
+                      onChange={toggleSelectAll}
+                      aria-label="Select all items in this folder"
+                    />
+                  </span>
                   <span></span>
                   <span>Name</span>
                   <span>Size</span>
@@ -492,11 +811,23 @@ export default function DashboardPage() {
 
                 {folders.map((f) => (
                   <div key={f.id} className={styles.gridRow} onClick={() => navigateToFolder(f.id, f.name)}>
+                    <span className={styles.selectCell} onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className={styles.checkbox}
+                        checked={selected.has(selectionKey("folder", f.id))}
+                        onChange={() => toggleSelected("folder", f.id, f.name)}
+                        aria-label={`Select folder ${f.name}`}
+                      />
+                    </span>
                     <span className={styles.rowIcon}><SvgIcon path={ICON_PATHS.folder} /></span>
                     <span className={styles.rowName}>{f.name}</span>
                     <span className={styles.rowSize}>-</span>
                     <span className={styles.rowDate}>{formatDate(f.created_at)}</span>
                     <span className={styles.rowActions}>
+                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openShare("folder", f.id, f.name); }} title="Share">
+                        <SvgIcon path={ICON_PATHS.share} />
+                      </button>
                       <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openRename("folder", f.id, f.name); }} title="Rename">
                         <SvgIcon path={ICON_PATHS.rename} />
                       </button>
@@ -512,15 +843,27 @@ export default function DashboardPage() {
 
                 {files.map((f) => (
                   <div key={f.id} className={styles.gridRow} onClick={() => setPreviewFile(f)}>
+                    <span className={styles.selectCell} onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        className={styles.checkbox}
+                        checked={selected.has(selectionKey("file", f.id))}
+                        onChange={() => toggleSelected("file", f.id, f.name)}
+                        aria-label={`Select file ${f.name}`}
+                      />
+                    </span>
                     <span className={styles.rowIcon}>
-                  <SvgIcon path={ICON_PATHS[getFileType(getExtension(f.name)) as keyof typeof ICON_PATHS] || ICON_PATHS.generic} />
-                </span>
+                      <SvgIcon path={ICON_PATHS[getFileType(getExtension(f.name)) as keyof typeof ICON_PATHS] || ICON_PATHS.generic} />
+                    </span>
                     <span className={styles.rowName}>{f.name}</span>
                     <span className={styles.rowSize}>{formatSize(f.size)}</span>
                     <span className={styles.rowDate}>{formatDate(f.created_at)}</span>
                     <span className={styles.rowActions}>
                       <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); setDetailsFile(f); }} title="Details">
                         <SvgIcon path={ICON_PATHS.details} />
+                      </button>
+                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openShare("file", f.id, f.name); }} title="Share">
+                        <SvgIcon path={ICON_PATHS.share} />
                       </button>
                       <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openRename("file", f.id, f.name); }} title="Rename">
                         <SvgIcon path={ICON_PATHS.rename} />
@@ -615,11 +958,13 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {moveTarget && (
-        <div className={styles.dialog} onClick={() => setMoveTarget(null)}>
+      {moveTargets && (
+        <div className={styles.dialog} onClick={closeMoveDialog}>
           <div className={styles.moveDialogCard} onClick={(e) => e.stopPropagation()}>
             <h2 className={styles.dialogTitle}>
-              Move &ldquo;{moveTarget.name}&rdquo;
+              {moveTargets.length === 1
+                ? <>Move &ldquo;{moveTargets[0].name}&rdquo;</>
+                : `Move ${moveTargets.length} items`}
             </h2>
 
             <div className={styles.moveBreadcrumb}>
@@ -678,15 +1023,13 @@ export default function DashboardPage() {
               )}
             </div>
 
+            {moveError && <p className={styles.errorText}>{moveError}</p>}
+
             <div className={styles.dialogActions}>
               <button
                 type="button"
                 className={styles.dialogCancel}
-                onClick={() => {
-                  setMoveTarget(null);
-                  setMoveFolderStack([{ id: null, name: "Root" }]);
-                  setMoveFolderList([]);
-                }}
+                onClick={closeMoveDialog}
               >
                 Cancel
               </button>
@@ -799,6 +1142,142 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
+
+      {batchDeleteOpen && (
+        <div className={styles.dialog} onClick={() => setBatchDeleteOpen(false)}>
+          <div className={styles.dialogCard} onClick={(e) => e.stopPropagation()}>
+            <h2 className={styles.dialogTitle}>
+              Delete {selected.size} item{selected.size === 1 ? "" : "s"}?
+            </h2>
+            <p className={styles.dialogText}>
+              The selected files and folders will be moved to the recycle bin. Folder contents are included.
+            </p>
+            {batchError && <p className={styles.errorText}>{batchError}</p>}
+            <div className={styles.dialogActions}>
+              <button type="button" className={styles.dialogCancel} onClick={() => setBatchDeleteOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className={styles.deleteBtn} onClick={handleBatchDelete}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {shareTarget && (
+        <div className={styles.dialog} onClick={closeShareDialog}>
+          <div className={styles.dialogCard} onClick={(e) => e.stopPropagation()}>
+            <h2 className={styles.dialogTitle}>
+              Share &ldquo;{shareTarget.name}&rdquo;
+            </h2>
+
+            {shareResult ? (
+              <>
+                <p className={styles.dialogText}>
+                  Anyone with this link can view {shareTarget.type === "file" ? "the file" : "the folder and download its files"}.
+                </p>
+                <div className={styles.shareLinkRow}>
+                  <input
+                    className={styles.dialogInput}
+                    readOnly
+                    value={shareService.pageUrl(shareResult.token)}
+                    onFocus={(e) => e.target.select()}
+                  />
+                  <button type="button" className={styles.copyBtn} onClick={copyShareLink}>
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <div className={styles.shareMeta}>
+                  {shareResult.password_protected && <span>Password protected</span>}
+                  <span>
+                    {shareResult.max_downloads
+                      ? `Limit ${shareResult.max_downloads} downloads`
+                      : "Unlimited downloads"}
+                  </span>
+                  <span>
+                    {shareResult.expires_at
+                      ? `Expires ${new Date(shareResult.expires_at).toLocaleString()}`
+                      : "Never expires"}
+                  </span>
+                </div>
+                {shareError && <p className={styles.errorText}>{shareError}</p>}
+                <div className={styles.dialogActions}>
+                  <button type="button" className={styles.dialogCancel} onClick={closeShareDialog}>
+                    Done
+                  </button>
+                  <a className={styles.dialogConfirm} href={shareService.pageUrl(shareResult.token)} target="_blank" rel="noreferrer">
+                    Open link
+                  </a>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={handleCreateShare}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="share-expiry">Link expires</label>
+                  <select
+                    id="share-expiry"
+                    className={styles.formSelect}
+                    value={shareExpiry}
+                    onChange={(e) => setShareExpiry(e.target.value)}
+                  >
+                    <option value="1h">In 1 hour</option>
+                    <option value="1d">In 1 day</option>
+                    <option value="7d">In 7 days</option>
+                    <option value="30d">In 30 days</option>
+                    <option value="never">Never</option>
+                  </select>
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="share-password">Password (optional)</label>
+                  <input
+                    id="share-password"
+                    className={styles.formInput}
+                    type="password"
+                    value={sharePassword}
+                    onChange={(e) => setSharePassword(e.target.value)}
+                    placeholder="Require a password to open"
+                    maxLength={128}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel} htmlFor="share-limit">Download limit (optional)</label>
+                  <input
+                    id="share-limit"
+                    className={styles.formInput}
+                    type="number"
+                    min={1}
+                    value={shareMaxDownloads}
+                    onChange={(e) => setShareMaxDownloads(e.target.value)}
+                    placeholder="Unlimited"
+                  />
+                </div>
+
+                {shareError && <p className={styles.errorText}>{shareError}</p>}
+
+                <div className={styles.dialogActions}>
+                  <button type="button" className={styles.dialogCancel} onClick={closeShareDialog}>
+                    Cancel
+                  </button>
+                  <button type="submit" className={styles.dialogConfirm} disabled={shareCreating}>
+                    {shareCreating ? "Creating..." : "Create link"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      <UploadQueuePanel
+        items={uploadQueue.items}
+        onCancel={uploadQueue.cancel}
+        onRetry={uploadQueue.retry}
+        onDismiss={uploadQueue.dismiss}
+        onClearFinished={uploadQueue.clearFinished}
+      />
     </div>
   );
 }

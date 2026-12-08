@@ -53,6 +53,8 @@ export default function AdminUserManagementPage() {
   }, [userPage, searchQ, roleFilter, genderFilter, joinedFrom, joinedTo]);
 
   useEffect(() => {
+    // Data fetch; state updates happen in async callbacks.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchUsers().finally(() => {
       if (!firstFetchDone.current) {
         firstFetchDone.current = true;

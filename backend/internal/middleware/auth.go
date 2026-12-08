@@ -29,7 +29,10 @@ func (m *AuthMiddleware) RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		path := c.Request.Method + " " + c.Request.URL.Path
 
-		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/shares/token/") && c.Request.Method == http.MethodGet {
+		// Share token endpoints are capability URLs: the token itself authorises
+		// access, so they do not require a user JWT. Password-protected shares
+		// enforce an additional access token at the service layer.
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/shares/token/") {
 			c.Next()
 			return
 		}
