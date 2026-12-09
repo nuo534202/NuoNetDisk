@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nuonuo/nuonetdisk/internal/model"
+	"github.com/nuonuo/nuonetdisk/internal/repository"
 	"github.com/nuonuo/nuonetdisk/internal/service"
 	"github.com/nuonuo/nuonetdisk/pkg/httputil"
 	"github.com/nuonuo/nuonetdisk/pkg/nullable"
@@ -17,6 +18,7 @@ import (
 const maxBatchItems = 100
 
 type BatchHandler struct {
+	activity       *repository.ActivityRepository
 	fileService    *service.FileService
 	folderService  *service.FolderService
 	archiveService *service.ArchiveService
@@ -26,11 +28,13 @@ func NewBatchHandler(
 	fileService *service.FileService,
 	folderService *service.FolderService,
 	archiveService *service.ArchiveService,
+	activity *repository.ActivityRepository,
 ) *BatchHandler {
 	return &BatchHandler{
 		fileService:    fileService,
 		folderService:  folderService,
 		archiveService: archiveService,
+		activity:       activity,
 	}
 }
 
@@ -232,6 +236,8 @@ func (h *BatchHandler) Archive(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Status(http.StatusOK)
 	if err := h.archiveService.Write(c.Request.Context(), c.Writer, plan); err != nil {
-		log.Printf("failed to stream batch archive: %v", err)
+		log.Print("failed to stream batch archive")
+		return
 	}
+	h.activity.Record(c.Request.Context(), model.DriveActivity{UserID: *userID, Action: "archive", ResourceType: "selection"})
 }

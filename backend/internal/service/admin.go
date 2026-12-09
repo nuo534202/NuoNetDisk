@@ -22,13 +22,14 @@ import (
 var startTime = time.Now()
 
 type AdminService struct {
-	userRepo   *repository.UserRepository
-	fileRepo   *repository.FileRepository
-	folderRepo *repository.FolderRepository
-	shareRepo  *repository.ShareRepository
-	storage    storage.FileStorage
-	dbPool     *pgxpool.Pool
-	adminEmail string
+	userRepo    *repository.UserRepository
+	fileRepo    *repository.FileRepository
+	folderRepo  *repository.FolderRepository
+	shareRepo   *repository.ShareRepository
+	storage     storage.FileStorage
+	storageRepo *repository.StorageRepository
+	dbPool      *pgxpool.Pool
+	adminEmail  string
 }
 
 func NewAdminService(
@@ -37,17 +38,19 @@ func NewAdminService(
 	folderRepo *repository.FolderRepository,
 	shareRepo *repository.ShareRepository,
 	fs storage.FileStorage,
+	storageRepo *repository.StorageRepository,
 	dbPool *pgxpool.Pool,
 	adminEmail string,
 ) *AdminService {
 	return &AdminService{
-		userRepo:   userRepo,
-		fileRepo:   fileRepo,
-		folderRepo: folderRepo,
-		shareRepo:  shareRepo,
-		storage:    fs,
-		dbPool:     dbPool,
-		adminEmail: adminEmail,
+		userRepo:    userRepo,
+		fileRepo:    fileRepo,
+		folderRepo:  folderRepo,
+		shareRepo:   shareRepo,
+		storage:     fs,
+		storageRepo: storageRepo,
+		dbPool:      dbPool,
+		adminEmail:  adminEmail,
 	}
 }
 
@@ -108,7 +111,7 @@ func (s *AdminService) GetDashboard(ctx context.Context) (*Dashboard, error) {
 	totalUsers, _ := s.userRepo.Count(ctx)
 	totalFiles, _ := s.fileRepo.Count(ctx)
 	totalFolders, _ := s.folderRepo.Count(ctx)
-	totalBytes, _ := s.fileRepo.TotalSize(ctx)
+	totalBytes, _ := s.storageRepo.TotalUsage(ctx)
 	activeShares, _ := s.shareRepo.CountActive(ctx)
 	recycleCount, _ := s.fileRepo.CountDeleted(ctx)
 

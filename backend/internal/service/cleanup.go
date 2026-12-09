@@ -2,67 +2,74 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nuonuo/nuonetdisk/internal/model"
 )
 
+const cleanupBatchSize = 100
+
 type CleanupService struct {
-	pool     *pgxpool.Pool
+	bin      *RecycleBinService
 	interval time.Duration
 }
 
-func NewCleanupService(pool *pgxpool.Pool, interval time.Duration) *CleanupService {
-	return &CleanupService{
-		pool:     pool,
-		interval: interval,
-	}
+func NewCleanupService(bin *RecycleBinService, interval time.Duration) *CleanupService {
+	return &CleanupService{bin: bin, interval: interval}
 }
 
 func (s *CleanupService) Start(ctx context.Context) {
-	ticker := time.NewTicker(s.interval)
-	defer ticker.Stop()
+	expiry := time.NewTicker(s.interval)
+	defer expiry.Stop()
+	retry := time.NewTicker(time.Minute)
+	defer retry.Stop()
 
-	log.Printf("recycle bin cleanup started, interval: %s", s.interval)
-
+	s.expire(ctx)
 	for {
 		select {
 		case <-ctx.Done():
-			log.Println("recycle bin cleanup stopped")
 			return
-		case <-ticker.C:
-			s.cleanup(ctx)
+		case <-expiry.C:
+			s.expire(ctx)
+		case <-retry.C:
+			s.cleanObjects(ctx)
 		}
 	}
 }
 
-func (s *CleanupService) cleanup(ctx context.Context) {
-	query := `
-		DELETE FROM files
-		WHERE is_deleted = TRUE
-		AND deleted_at < NOW() - INTERVAL '30 days'`
-
-	result, err := s.pool.Exec(ctx, query)
+func (s *CleanupService) expire(ctx context.Context) {
+	cutoff := time.Now().Add(-s.bin.retention)
+	items, err := s.bin.trash.Expired(ctx, cutoff, cleanupBatchSize)
 	if err != nil {
-		log.Printf("failed to cleanup expired files: %v", err)
+		log.Print("failed to list expired recycle bin items")
 		return
 	}
-	if deleted := result.RowsAffected(); deleted > 0 {
-		log.Printf("cleaned up %d expired files", deleted)
+	for _, item := range items {
+		_, err := s.bin.trash.Purge(ctx, item, &cutoff)
+		if err != nil && !errors.Is(err, model.ErrNotFound) {
+			log.Print("failed to queue an expired recycle bin item")
+		}
 	}
+	s.cleanObjects(ctx)
+}
 
-	folderQuery := `
-		DELETE FROM folders
-		WHERE is_deleted = TRUE
-		AND deleted_at < NOW() - INTERVAL '30 days'`
-
-	result, err = s.pool.Exec(ctx, folderQuery)
+func (s *CleanupService) cleanObjects(ctx context.Context) {
+	keys, err := s.bin.objects.DueObjects(ctx, cleanupBatchSize)
 	if err != nil {
-		log.Printf("failed to cleanup expired folders: %v", err)
+		log.Print("failed to list objects pending deletion")
 		return
 	}
-	if deleted := result.RowsAffected(); deleted > 0 {
-		log.Printf("cleaned up %d expired folders", deleted)
+	for _, key := range keys {
+		if ctx.Err() != nil {
+			return
+		}
+		objectCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		err := s.bin.objects.DeleteDueObject(objectCtx, key, s.bin.storage.Delete)
+		cancel()
+		if err != nil {
+			log.Print("object deletion will be retried")
+		}
 	}
 }

@@ -21,7 +21,6 @@ func NewUserHandler(userService *service.UserService) *UserHandler {
 
 type UpdateMeRequest struct {
 	DisplayName *string `json:"display_name"`
-	AvatarURL   *string `json:"avatar_url"`
 	Bio         *string `json:"bio"`
 	Gender      *string `json:"gender"`
 }
@@ -74,7 +73,6 @@ func (h *UserHandler) UpdateMe(c *gin.Context) {
 
 	user, err := h.userService.UpdateMe(c.Request.Context(), *userID, service.UpdateMeInput{
 		DisplayName: req.DisplayName,
-		AvatarURL:   req.AvatarURL,
 		Bio:         req.Bio,
 		Gender:      req.Gender,
 	})
@@ -95,6 +93,8 @@ func (h *UserHandler) UpdateAvatar(c *gin.Context) {
 	if userID == nil {
 		return
 	}
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, h.userService.MaxAvatarSizeBytes()+multipartOverhead)
 
 	file, err := c.FormFile("avatar")
 	if err != nil {

@@ -1,13 +1,15 @@
 package handler
 
 import (
-	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/nuonuo/nuonetdisk/internal/model"
+	"github.com/nuonuo/nuonetdisk/internal/repository"
 	"github.com/nuonuo/nuonetdisk/internal/service"
 	"github.com/nuonuo/nuonetdisk/pkg/httputil"
 	"github.com/nuonuo/nuonetdisk/pkg/nullable"
@@ -15,10 +17,11 @@ import (
 
 type FileHandler struct {
 	fileService *service.FileService
+	activity    *repository.ActivityRepository
 }
 
-func NewFileHandler(fileService *service.FileService) *FileHandler {
-	return &FileHandler{fileService: fileService}
+func NewFileHandler(fileService *service.FileService, activity *repository.ActivityRepository) *FileHandler {
+	return &FileHandler{fileService: fileService, activity: activity}
 }
 
 func (h *FileHandler) List(c *gin.Context) {
@@ -60,45 +63,6 @@ func (h *FileHandler) List(c *gin.Context) {
 	})
 }
 
-func (h *FileHandler) Upload(c *gin.Context) {
-	userID := getUserID(c)
-	if userID == nil {
-		return
-	}
-
-	const multipartOverhead = 1 << 20
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, h.fileService.MaxUploadSize()+multipartOverhead)
-
-	var parentFolderID *uuid.UUID
-	if pfIDStr := c.PostForm("parent_folder_id"); pfIDStr != "" {
-		pfID, err := uuid.Parse(pfIDStr)
-		if err != nil {
-			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid parent_folder_id")
-			return
-		}
-		parentFolderID = &pfID
-	}
-
-	file, err := c.FormFile("file")
-	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			httputil.RespondError(c, http.StatusRequestEntityTooLarge, "FILE_TOO_LARGE", "The file exceeds the maximum upload size")
-			return
-		}
-		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "File is required")
-		return
-	}
-
-	result, err := h.fileService.Upload(c.Request.Context(), *userID, file, parentFolderID)
-	if err != nil {
-		httputil.RespondServiceError(c, err)
-		return
-	}
-
-	httputil.RespondJSON(c, http.StatusCreated, result)
-}
-
 func (h *FileHandler) GetByID(c *gin.Context) {
 	userID := getUserID(c)
 	if userID == nil {
@@ -121,53 +85,71 @@ func (h *FileHandler) GetByID(c *gin.Context) {
 }
 
 func (h *FileHandler) Preview(c *gin.Context) {
-	userID := getUserID(c)
-	if userID == nil {
-		return
-	}
-
-	fileID, err := uuid.Parse(c.Param("fileId"))
-	if err != nil {
-		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid file ID")
-		return
-	}
-
-	reader, fileName, fileSize, mimeType, err := h.fileService.Preview(c.Request.Context(), fileID, *userID)
-	if err != nil {
-		httputil.RespondServiceError(c, err)
-		return
-	}
-	defer reader.Close()
-
-	c.Header("Content-Disposition", httputil.ContentDisposition("inline", fileName))
-	c.Header("Content-Length", strconv.FormatInt(fileSize, 10))
-	applyPreviewHeaders(c, mimeType)
-	c.DataFromReader(http.StatusOK, fileSize, mimeType, reader, nil)
+	h.open(c, true)
 }
 
 func (h *FileHandler) Download(c *gin.Context) {
+	h.open(c, false)
+}
+
+func (h *FileHandler) open(c *gin.Context, preview bool) {
 	userID := getUserID(c)
 	if userID == nil {
 		return
 	}
-
-	fileID, err := uuid.Parse(c.Param("fileId"))
-	if err != nil {
-		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid file ID")
+	id, ok := parsePathID(c, "fileId")
+	if !ok {
 		return
 	}
-
-	reader, fileName, fileSize, err := h.fileService.Download(c.Request.Context(), fileID, *userID)
+	var reader io.ReadCloser
+	var name, mimeType string
+	var size int64
+	var err error
+	action := "download"
+	if preview {
+		reader, name, size, mimeType, err = h.fileService.Preview(c.Request.Context(), id, *userID)
+		action = "preview"
+	} else {
+		reader, name, size, err = h.fileService.Download(c.Request.Context(), id, *userID)
+	}
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return
 	}
+	if streamFile(c, reader, name, size, mimeType, preview) {
+		h.activity.Record(c.Request.Context(), model.DriveActivity{
+			UserID: *userID, Action: action, ResourceType: "file", ResourceID: &id, ResourceName: name,
+		})
+	}
+}
+
+func streamFile(c *gin.Context, reader io.ReadCloser, name string, size int64, mimeType string, preview bool) bool {
 	defer reader.Close()
 
-	c.Header("Content-Disposition", httputil.ContentDisposition("attachment", fileName))
-	c.Header("Content-Length", strconv.FormatInt(fileSize, 10))
-	c.Header("X-Content-Type-Options", "nosniff")
-	c.DataFromReader(http.StatusOK, fileSize, "application/octet-stream", reader, nil)
+	disposition := "attachment"
+	if preview {
+		disposition = "inline"
+		applyPreviewHeaders(c, mimeType)
+	} else {
+		mimeType = "application/octet-stream"
+		c.Header("X-Content-Type-Options", "nosniff")
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Content-Disposition", httputil.ContentDisposition(disposition, name))
+	c.Header("Content-Length", strconv.FormatInt(size, 10))
+	c.Header("Content-Type", mimeType)
+	c.Status(http.StatusOK)
+	n, err := io.Copy(c.Writer, reader)
+	if err == nil && n != size {
+		err = io.ErrUnexpectedEOF
+	}
+	if err != nil && !c.Writer.Written() {
+		c.Writer.Header().Del("Content-Length")
+		c.Writer.Header().Del("Content-Disposition")
+		c.Writer.Header().Del("Content-Type")
+		httputil.RespondServiceError(c, err)
+	}
+	return err == nil
 }
 
 func (h *FileHandler) Update(c *gin.Context) {

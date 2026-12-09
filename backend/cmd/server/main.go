@@ -58,32 +58,38 @@ func main() {
 	searchRepo := repository.NewSearchRepository(dbPool)
 	refreshTokenRepo := repository.NewRefreshTokenRepository(dbPool)
 
+	storageRepo := repository.NewStorageRepository(dbPool)
+	activityRepo := repository.NewActivityRepository(dbPool)
+	favoritesRepo := repository.NewFavoritesRepository(dbPool)
+	recycleRepo := repository.NewRecycleBinRepository(dbPool)
 	authService := service.NewAuthService(userRepo, refreshTokenRepo, jwtService, refreshSvc, cfg.JWTAccessExpiry, cfg.JWTRefreshExpiry, cfg.AdminEmail, cfg.AdminPassword)
 	if err := authService.SeedAdmin(context.Background()); err != nil {
 		log.Fatalf("failed to seed admin user: %v", err)
 	}
-	userService := service.NewUserService(userRepo, minioStorage, cfg.AdminEmail)
-	fileService := service.NewFileService(fileRepo, folderRepo, minioStorage, cfg.MaxUploadSize)
-	folderService := service.NewFolderService(folderRepo, fileRepo, minioStorage)
+	userService := service.NewUserService(userRepo, minioStorage, storageRepo, cfg.AdminEmail)
+	fileService := service.NewFileService(fileRepo, folderRepo, minioStorage, cfg.MaxUploadSize, storageRepo)
+	folderService := service.NewFolderService(folderRepo)
 	shareService := service.NewShareService(shareRepo, fileRepo, folderRepo, minioStorage, cfg.JWTSecret, cfg.MaxShareTTL)
 	searchService := service.NewSearchService(searchRepo, folderRepo)
 	archiveService := service.NewArchiveService(fileRepo, folderRepo, minioStorage)
-	recycleBinService := service.NewRecycleBinService(fileRepo, folderRepo, minioStorage)
+	recycleBinService := service.NewRecycleBinService(fileRepo, folderRepo, recycleRepo, storageRepo, minioStorage, cfg.RecycleBinExpiry)
 
-	adminService := service.NewAdminService(userRepo, fileRepo, folderRepo, shareRepo, minioStorage, dbPool, cfg.AdminEmail)
+	adminService := service.NewAdminService(userRepo, fileRepo, folderRepo, shareRepo, minioStorage, storageRepo, dbPool, cfg.AdminEmail)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(userService)
-	fileHandler := handler.NewFileHandler(fileService)
+	fileHandler := handler.NewFileHandler(fileService, activityRepo)
 	folderHandler := handler.NewFolderHandler(folderService)
-	shareHandler := handler.NewShareHandler(shareService, archiveService)
+	shareHandler := handler.NewShareHandler(shareService, archiveService, activityRepo)
 	searchHandler := handler.NewSearchHandler(searchService)
-	batchHandler := handler.NewBatchHandler(fileService, folderService, archiveService)
+	batchHandler := handler.NewBatchHandler(fileService, folderService, archiveService, activityRepo)
 	recycleBinHandler := handler.NewRecycleBinHandler(recycleBinService)
+	storageHandler := handler.NewStorageHandler(storageRepo)
+	activityHandler := handler.NewActivityHandler(activityRepo, favoritesRepo, folderRepo)
 	adminHandler := handler.NewAdminHandler(adminService)
 
 	r := gin.New()
-	middleware.Apply(r, jwtService, cfg.CORSAllowedOrigins, middleware.RateLimitConfig{
+	middleware.Apply(r, jwtService, refreshTokenRepo, cfg.CORSAllowedOrigins, middleware.RateLimitConfig{
 		IPRate:    float64(cfg.RateLimitGeneral),
 		IPBurst:   cfg.RateLimitGeneral,
 		UserRate:  float64(cfg.RateLimitGeneral) * 10,
@@ -100,11 +106,16 @@ func main() {
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/refresh", authHandler.Refresh)
 			auth.POST("/logout", authHandler.Logout)
+			auth.POST("/password", authHandler.ChangePassword)
+			auth.GET("/sessions", authHandler.Sessions)
+			auth.DELETE("/sessions", authHandler.RevokeAllSessions)
+			auth.DELETE("/sessions/:sessionId", authHandler.RevokeSession)
 		}
 
 		user := api.Group("/user")
 		{
 			user.GET("/me", userHandler.GetMe)
+			user.GET("/me/storage", storageHandler.MyUsage)
 			user.PATCH("/me", userHandler.UpdateMe)
 			user.POST("/me/avatar", userHandler.UpdateAvatar)
 			user.GET("/me/avatar", userHandler.DownloadAvatar)
@@ -113,11 +124,20 @@ func main() {
 		nonAdmin := api.Group("")
 		nonAdmin.Use(middleware.RequireNonAdmin())
 		{
+			nonAdmin.GET("/activity", activityHandler.List)
+			nonAdmin.GET("/recent", activityHandler.Recent)
+			nonAdmin.GET("/favorites", activityHandler.Favorites)
+			nonAdmin.POST("/favorites/:resourceType/:resourceId", activityHandler.AddFavorite)
+			nonAdmin.DELETE("/favorites/:resourceType/:resourceId", activityHandler.RemoveFavorite)
 			files := nonAdmin.Group("/files")
 			{
 				files.GET("", fileHandler.List)
 				files.POST("", fileHandler.Upload)
 				files.GET("/:fileId", fileHandler.GetByID)
+				files.GET("/:fileId/versions", fileHandler.ListVersions)
+				files.POST("/:fileId/versions", fileHandler.UploadVersion)
+				files.GET("/:fileId/versions/:version/download", fileHandler.DownloadVersion)
+				files.POST("/:fileId/versions/:version/restore", fileHandler.RestoreVersion)
 				files.GET("/:fileId/download", fileHandler.Download)
 				files.GET("/:fileId/preview", fileHandler.Preview)
 				files.PATCH("/:fileId", fileHandler.Update)
@@ -174,6 +194,9 @@ func main() {
 		admin := api.Group("/admin")
 		admin.Use(middleware.RequireAdmin())
 		{
+			admin.GET("/activity", activityHandler.AdminList)
+			admin.GET("/users/:userId/storage", storageHandler.UserUsage)
+			admin.PATCH("/users/:userId/storage", storageHandler.SetQuota)
 			admin.GET("/dashboard", adminHandler.GetDashboard)
 			admin.GET("/users", adminHandler.ListUsers)
 			admin.GET("/users/:userId/avatar", adminHandler.GetUserAvatar)
@@ -182,7 +205,7 @@ func main() {
 		}
 	}
 
-	cleanupSvc := service.NewCleanupService(dbPool, cfg.RecycleBinCleanupInterval)
+	cleanupSvc := service.NewCleanupService(recycleBinService, cfg.RecycleBinCleanupInterval)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go cleanupSvc.Start(ctx)

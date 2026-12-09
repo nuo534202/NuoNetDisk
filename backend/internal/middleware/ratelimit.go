@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 type visitorInfo struct {
@@ -99,7 +98,6 @@ func DefaultRateLimitConfig() RateLimitConfig {
 
 func RateLimit(cfg RateLimitConfig) gin.HandlerFunc {
 	ipLimiter := NewRateLimiter(cfg.IPRate, cfg.IPBurst)
-	userLimiter := NewRateLimiter(cfg.UserRate, cfg.UserBurst)
 	authLimiter := NewRateLimiter(cfg.AuthRate, cfg.AuthBurst)
 
 	return func(c *gin.Context) {
@@ -132,19 +130,38 @@ func RateLimit(cfg RateLimitConfig) gin.HandlerFunc {
 			}
 		}
 
-		if userIDStr, exists := c.Get("user_id"); exists {
-			userID := userIDStr.(uuid.UUID).String()
-			if !userLimiter.Allow(userID) {
-				c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-					"error": gin.H{
-						"code":    "RATE_LIMITED",
-						"message": "Too many requests. Please try again later.",
-					},
-				})
-				return
-			}
-		}
+		c.Next()
+	}
+}
 
+func UserRateLimit(cfg RateLimitConfig) gin.HandlerFunc {
+	userLimiter := NewRateLimiter(cfg.UserRate, cfg.UserBurst)
+
+	return func(c *gin.Context) {
+		userID, exists := c.Get("user_id")
+		if !exists {
+			c.Next()
+			return
+		}
+		userIDStr, ok := userID.(string)
+		if !ok {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": gin.H{
+					"code":    "UNAUTHENTICATED",
+					"message": "Authentication required",
+				},
+			})
+			return
+		}
+		if !userLimiter.Allow("user:" + userIDStr) {
+			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
+				"error": gin.H{
+					"code":    "RATE_LIMITED",
+					"message": "Too many requests. Please try again later.",
+				},
+			})
+			return
+		}
 		c.Next()
 	}
 }

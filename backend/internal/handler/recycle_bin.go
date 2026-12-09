@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
+	"github.com/nuonuo/nuonetdisk/internal/model"
 	"github.com/nuonuo/nuonetdisk/internal/service"
 	"github.com/nuonuo/nuonetdisk/pkg/httputil"
 )
@@ -116,41 +117,34 @@ func (h *RecycleBinHandler) RestoreFolder(c *gin.Context) {
 }
 
 func (h *RecycleBinHandler) PermanentDeleteFile(c *gin.Context) {
-	userID := getUserID(c)
-	if userID == nil {
-		return
-	}
-
-	fileID, err := uuid.Parse(c.Param("fileId"))
-	if err != nil {
-		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid file ID")
-		return
-	}
-
-	if err := h.recycleBinService.PermanentDeleteFile(c.Request.Context(), fileID, *userID); err != nil {
-		httputil.RespondServiceError(c, err)
-		return
-	}
-
-	c.Status(http.StatusNoContent)
+	h.purge(c, "fileId", model.ResourceTypeFile)
 }
 
 func (h *RecycleBinHandler) PermanentDeleteFolder(c *gin.Context) {
+	h.purge(c, "folderId", model.ResourceTypeFolder)
+}
+
+func (h *RecycleBinHandler) purge(c *gin.Context, parameter string, kind model.ResourceType) {
 	userID := getUserID(c)
 	if userID == nil {
 		return
 	}
-
-	folderID, err := uuid.Parse(c.Param("folderId"))
-	if err != nil {
-		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid folder ID")
+	if c.Query("confirm") != "true" {
+		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Confirm permanent deletion")
 		return
 	}
-
-	if err := h.recycleBinService.PermanentDeleteFolder(c.Request.Context(), folderID, *userID); err != nil {
+	id, ok := parsePathID(c, parameter)
+	if !ok {
+		return
+	}
+	pending, err := h.recycleBinService.Purge(c.Request.Context(), *userID, id, kind)
+	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return
 	}
-
+	if pending {
+		httputil.RespondJSON(c, http.StatusAccepted, gin.H{"pending": true})
+		return
+	}
 	c.Status(http.StatusNoContent)
 }

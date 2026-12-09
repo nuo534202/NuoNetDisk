@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -10,29 +9,17 @@ import (
 
 	"github.com/nuonuo/nuonetdisk/internal/model"
 	"github.com/nuonuo/nuonetdisk/internal/repository"
-	"github.com/nuonuo/nuonetdisk/internal/storage"
 	"github.com/nuonuo/nuonetdisk/pkg/nullable"
 )
 
-type FolderService struct {
-	folderRepo *repository.FolderRepository
-	fileRepo   *repository.FileRepository
-	storage    storage.FileStorage
-}
+type FolderService struct{ folderRepo *repository.FolderRepository }
 
-func NewFolderService(
-	folderRepo *repository.FolderRepository,
-	fileRepo *repository.FileRepository,
-	minioStorage storage.FileStorage,
-) *FolderService {
-	return &FolderService{
-		folderRepo: folderRepo,
-		fileRepo:   fileRepo,
-		storage:    minioStorage,
-	}
+func NewFolderService(folderRepo *repository.FolderRepository) *FolderService {
+	return &FolderService{folderRepo: folderRepo}
 }
 
 type FolderDTO struct {
+	IsFavorite     bool       `json:"is_favorite"`
 	ID             uuid.UUID  `json:"id"`
 	UserID         uuid.UUID  `json:"user_id"`
 	Name           string     `json:"name"`
@@ -46,6 +33,7 @@ type FolderDTO struct {
 
 func folderToDTO(f *model.Folder) FolderDTO {
 	dto := FolderDTO{
+		IsFavorite:     f.IsFavorite,
 		ID:             f.ID,
 		UserID:         f.UserID,
 		Name:           f.Name,
@@ -57,34 +45,14 @@ func folderToDTO(f *model.Folder) FolderDTO {
 	if f.DeletedAt != nil {
 		deletedAt := f.DeletedAt.Format(time.RFC3339)
 		dto.DeletedAt = &deletedAt
-		expiresAt := f.DeletedAt.Add(recycleBinRetentionDays * 24 * time.Hour).Format(time.RFC3339)
-		dto.ExpiresAt = &expiresAt
 	}
 	return dto
 }
 
 func (s *FolderService) Create(ctx context.Context, userID uuid.UUID, name string, parentFolderID *uuid.UUID) (*FolderDTO, error) {
 	name = strings.TrimSpace(name)
-	if name == "" {
+	if !ValidUploadName(name) {
 		return nil, model.ErrInvalidInput
-	}
-
-	if parentFolderID != nil {
-		parent, err := s.folderRepo.GetByID(ctx, *parentFolderID, userID)
-		if err != nil {
-			return nil, err
-		}
-		if parent.IsDeleted {
-			return nil, model.ErrNotFound
-		}
-
-		isDescendant, err := s.folderRepo.IsDescendant(ctx, *parentFolderID, *parentFolderID, userID)
-		if err != nil {
-			return nil, err
-		}
-		if isDescendant {
-			return nil, model.ErrInvalidInput
-		}
 	}
 
 	folder := &model.Folder{
@@ -215,19 +183,13 @@ func (s *FolderService) Update(ctx context.Context, folderID uuid.UUID, userID u
 	}
 
 	if parentFolderID.Valid {
-		if parentFolderID.UUID != nil {
-			isDescendant, err := s.folderRepo.IsDescendant(ctx, *parentFolderID.UUID, folderID, userID)
-			if err != nil {
-				return nil, err
-			}
-			if isDescendant {
-				return nil, model.ErrInvalidInput
-			}
-		}
 		folder.ParentFolderID = parentFolderID.UUID
 	}
 
 	if name != nil {
+		if !ValidUploadName(*name) {
+			return nil, model.ErrInvalidInput
+		}
 		folder.Name = *name
 	}
 
@@ -249,20 +211,6 @@ func (s *FolderService) Delete(ctx context.Context, folderID uuid.UUID, userID u
 	}
 
 	return s.folderRepo.SoftDeleteCascade(ctx, folderID, userID)
-}
-
-func (s *FolderService) HardDeleteCascade(ctx context.Context, folderID uuid.UUID, userID uuid.UUID) error {
-	folder, err := s.folderRepo.GetByID(ctx, folderID, userID)
-	if err != nil {
-		return err
-	}
-
-	folderDeleteErr := s.folderRepo.HardDelete(ctx, folder.ID)
-	if folderDeleteErr != nil && !errors.Is(folderDeleteErr, model.ErrNotFound) {
-		return folderDeleteErr
-	}
-
-	return nil
 }
 
 func (s *FolderService) IsDescendant(ctx context.Context, folderID, ancestorID uuid.UUID, userID uuid.UUID) (bool, error) {

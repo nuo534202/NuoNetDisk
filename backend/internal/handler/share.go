@@ -3,26 +3,28 @@ package handler
 import (
 	"log"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
 	"github.com/nuonuo/nuonetdisk/internal/model"
+	"github.com/nuonuo/nuonetdisk/internal/repository"
 	"github.com/nuonuo/nuonetdisk/internal/service"
 	"github.com/nuonuo/nuonetdisk/pkg/httputil"
 )
 
 type ShareHandler struct {
+	activity       *repository.ActivityRepository
 	shareService   *service.ShareService
 	archiveService *service.ArchiveService
 }
 
-func NewShareHandler(shareService *service.ShareService, archiveService *service.ArchiveService) *ShareHandler {
+func NewShareHandler(shareService *service.ShareService, archiveService *service.ArchiveService, activity *repository.ActivityRepository) *ShareHandler {
 	return &ShareHandler{
 		shareService:   shareService,
 		archiveService: archiveService,
+		activity:       activity,
 	}
 }
 
@@ -206,34 +208,26 @@ func (h *ShareHandler) openFile(c *gin.Context, countDownload bool) {
 		return
 	}
 
-	reader, fileName, fileSize, mimeType, err := h.shareService.OpenSharedFile(
+	reader, file, err := h.shareService.OpenSharedFile(
 		c.Request.Context(), token, fileID, c.Query("access"), countDownload,
 	)
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return
 	}
-	defer reader.Close()
-
-	disposition := "attachment"
-	if !countDownload {
-		disposition = "inline"
+	if streamFile(c, reader, file.Name, file.Size, file.MimeType, !countDownload) {
+		action := "preview"
+		if countDownload {
+			action = "download"
+		}
+		h.activity.Record(c.Request.Context(), model.DriveActivity{UserID: file.UserID, Action: action, ResourceType: "file", ResourceID: &fileID, ResourceName: file.Name, ViaShare: true})
 	}
-	c.Header("Content-Disposition", httputil.ContentDisposition(disposition, fileName))
-	c.Header("Content-Length", strconv.FormatInt(fileSize, 10))
-	if countDownload {
-		mimeType = "application/octet-stream"
-		c.Header("X-Content-Type-Options", "nosniff")
-	} else {
-		applyPreviewHeaders(c, mimeType)
-	}
-	c.DataFromReader(http.StatusOK, fileSize, mimeType, reader, nil)
 }
 
 func (h *ShareHandler) ArchiveFolder(c *gin.Context) {
 	token := c.Param("token")
 
-	userID, folderID, _, err := h.shareService.GetSharedFolderForArchive(c.Request.Context(), token, c.Query("access"))
+	userID, folderID, name, err := h.shareService.GetSharedFolderForArchive(c.Request.Context(), token, c.Query("access"))
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return
@@ -250,6 +244,8 @@ func (h *ShareHandler) ArchiveFolder(c *gin.Context) {
 	c.Header("X-Content-Type-Options", "nosniff")
 	c.Status(http.StatusOK)
 	if err := h.archiveService.Write(c.Request.Context(), c.Writer, plan); err != nil {
-		log.Printf("failed to stream shared archive: %v", err)
+		log.Print("failed to stream shared archive")
+		return
 	}
+	h.activity.Record(c.Request.Context(), model.DriveActivity{UserID: userID, Action: "archive", ResourceType: "folder", ResourceID: &folderID, ResourceName: name, ViaShare: true})
 }

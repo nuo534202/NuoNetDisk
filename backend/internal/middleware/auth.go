@@ -1,22 +1,33 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/nuonuo/nuonetdisk/internal/auth"
+	"github.com/nuonuo/nuonetdisk/internal/model"
+	"github.com/nuonuo/nuonetdisk/pkg/httputil"
 )
 
+type SessionAccounts interface {
+	SessionAccount(ctx context.Context, userID, sessionID uuid.UUID) (string, bool, error)
+}
+
 type AuthMiddleware struct {
+	sessions    SessionAccounts
 	jwtService  *auth.JWTService
 	publicPaths map[string]bool
 }
 
-func NewAuthMiddleware(jwtService *auth.JWTService) *AuthMiddleware {
+func NewAuthMiddleware(jwtService *auth.JWTService, sessions SessionAccounts) *AuthMiddleware {
 	return &AuthMiddleware{
 		jwtService: jwtService,
+		sessions:   sessions,
 		publicPaths: map[string]bool{
 			"POST /api/v1/auth/register": true,
 			"POST /api/v1/auth/login":    true,
@@ -52,7 +63,7 @@ func (m *AuthMiddleware) RequireAuth() gin.HandlerFunc {
 			}
 		}
 
-		if tokenString == "" {
+		if tokenString == "" && c.Request.Method == http.MethodGet {
 			tokenString = c.Query("token")
 		}
 
@@ -81,9 +92,23 @@ func (m *AuthMiddleware) RequireAuth() gin.HandlerFunc {
 			return
 		}
 
+		if claims.SessionID == uuid.Nil || claims.UserID == uuid.Nil {
+			httputil.RespondServiceError(c, model.ErrTokenRevoked)
+			return
+		}
+		email, admin, err := m.sessions.SessionAccount(c.Request.Context(), claims.UserID, claims.SessionID)
+		if err != nil {
+			if errors.Is(err, model.ErrTokenRevoked) {
+				httputil.RespondServiceError(c, model.ErrTokenRevoked)
+			} else {
+				httputil.RespondError(c, http.StatusServiceUnavailable, "AUTH_UNAVAILABLE", "Session validation is temporarily unavailable")
+			}
+			return
+		}
 		c.Set("user_id", claims.UserID.String())
-		c.Set("email", claims.Email)
-		c.Set("is_admin", claims.IsAdmin)
+		c.Set("session_id", claims.SessionID.String())
+		c.Set("email", email)
+		c.Set("is_admin", admin)
 		c.Next()
 	}
 }

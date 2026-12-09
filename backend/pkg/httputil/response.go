@@ -61,6 +61,12 @@ func RespondServiceError(c *gin.Context, err error) {
 		RespondError(c, status, code, "The token has been revoked")
 	case "UNAUTHENTICATED":
 		RespondError(c, status, code, "Invalid email or password")
+	case "RESTORE_PARENT_FIRST":
+		RespondError(c, status, code, "Restore the parent folder first")
+	case "QUOTA_EXCEEDED":
+		RespondError(c, status, code, "This upload exceeds your storage quota")
+	case "INCORRECT_PASSWORD":
+		RespondError(c, status, code, "The current password is incorrect")
 	case "SHARE_LOCKED":
 		RespondError(c, status, code, "This share requires a password")
 	default:
@@ -93,6 +99,12 @@ func ServiceErrorStatus(err error) (int, string) {
 		return http.StatusUnauthorized, "TOKEN_REVOKED"
 	case errors.Is(err, model.ErrUnauthenticated):
 		return http.StatusUnauthorized, "UNAUTHENTICATED"
+	case errors.Is(err, model.ErrRestoreParent):
+		return http.StatusConflict, "RESTORE_PARENT_FIRST"
+	case errors.Is(err, model.ErrQuotaExceeded):
+		return http.StatusConflict, "QUOTA_EXCEEDED"
+	case errors.Is(err, model.ErrIncorrectPassword):
+		return http.StatusForbidden, "INCORRECT_PASSWORD"
 	case errors.Is(err, model.ErrShareLocked):
 		return http.StatusUnauthorized, "SHARE_LOCKED"
 	default:

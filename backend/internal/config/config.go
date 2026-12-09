@@ -97,6 +97,9 @@ func (c *Config) Validate() error {
 	if c.MaxUploadSize <= 0 {
 		return fmt.Errorf("MAX_UPLOAD_SIZE must be positive")
 	}
+	if c.RecycleBinExpiry <= 0 || c.RecycleBinCleanupInterval <= 0 {
+		return fmt.Errorf("recycle bin expiry and cleanup interval must be positive")
+	}
 	if c.MaxShareTTL <= 0 {
 		return fmt.Errorf("MAX_SHARE_TTL must be positive")
 	}

@@ -65,8 +65,9 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	pair, _, err := h.authService.Login(c.Request.Context(), service.AuthLoginInput{
-		Email:    req.Email,
-		Password: req.Password,
+		UserAgent: c.Request.UserAgent(),
+		Email:     req.Email,
+		Password:  req.Password,
 	})
 	if err != nil {
 		httputil.RespondServiceError(c, err)
@@ -96,28 +97,74 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 	httputil.RespondJSON(c, http.StatusOK, pair)
 }
 
-type logoutRequest struct {
-	RefreshToken string `json:"refresh_token" binding:"required"`
+func (h *AuthHandler) Logout(c *gin.Context) {
+	h.revokeSession(c, c.GetString("session_id"))
 }
 
-func (h *AuthHandler) Logout(c *gin.Context) {
-	var req logoutRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid refresh token")
+func (h *AuthHandler) Sessions(c *gin.Context) {
+	userID := getUserID(c)
+	if userID == nil {
 		return
 	}
-
-	userID := c.GetString("user_id")
-	uid, err := uuid.Parse(userID)
+	currentID, _ := uuid.Parse(c.GetString("session_id"))
+	result, err := h.authService.ListSessions(c.Request.Context(), *userID, currentID)
 	if err != nil {
-		httputil.RespondError(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Invalid user")
-		return
-	}
-
-	if err := h.authService.Logout(c.Request.Context(), uid, req.RefreshToken); err != nil {
 		httputil.RespondServiceError(c, err)
 		return
 	}
+	httputil.RespondJSON(c, http.StatusOK, result)
+}
 
+func (h *AuthHandler) RevokeSession(c *gin.Context) {
+	h.revokeSession(c, c.Param("sessionId"))
+}
+
+func (h *AuthHandler) revokeSession(c *gin.Context, id string) {
+	userID := getUserID(c)
+	if userID == nil {
+		return
+	}
+	sessionID, err := uuid.Parse(id)
+	if err != nil {
+		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid session ID")
+		return
+	}
+	if err := h.authService.RevokeSession(c.Request.Context(), *userID, sessionID); err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *AuthHandler) RevokeAllSessions(c *gin.Context) {
+	userID := getUserID(c)
+	if userID == nil {
+		return
+	}
+	if err := h.authService.RevokeAllSessions(c.Request.Context(), *userID); err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *AuthHandler) ChangePassword(c *gin.Context) {
+	userID := getUserID(c)
+	if userID == nil {
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 4096)
+	var req struct {
+		Current string `json:"current_password" binding:"required"`
+		New     string `json:"new_password" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Current and new passwords are required")
+		return
+	}
+	if err := h.authService.ChangePassword(c.Request.Context(), *userID, req.Current, req.New); err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
 	c.Status(http.StatusNoContent)
 }

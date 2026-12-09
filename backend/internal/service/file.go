@@ -1,14 +1,9 @@
 package service
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
-	"log"
-	"mime/multipart"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -23,10 +18,11 @@ import (
 )
 
 type FileService struct {
-	fileRepo   *repository.FileRepository
-	folderRepo *repository.FolderRepository
-	storage    storage.FileStorage
-	maxSize    int64
+	fileRepo    *repository.FileRepository
+	folderRepo  *repository.FolderRepository
+	storage     storage.FileStorage
+	storageRepo *repository.StorageRepository
+	maxSize     int64
 }
 
 func NewFileService(
@@ -34,12 +30,14 @@ func NewFileService(
 	folderRepo *repository.FolderRepository,
 	minioStorage storage.FileStorage,
 	maxUploadSize int64,
+	storageRepo *repository.StorageRepository,
 ) *FileService {
 	return &FileService{
-		fileRepo:   fileRepo,
-		folderRepo: folderRepo,
-		storage:    minioStorage,
-		maxSize:    maxUploadSize,
+		fileRepo:    fileRepo,
+		folderRepo:  folderRepo,
+		storage:     minioStorage,
+		storageRepo: storageRepo,
+		maxSize:     maxUploadSize,
 	}
 }
 
@@ -48,6 +46,7 @@ func (s *FileService) MaxUploadSize() int64 {
 }
 
 type FileDTO struct {
+	IsFavorite     bool       `json:"is_favorite"`
 	ID             uuid.UUID  `json:"id"`
 	UserID         uuid.UUID  `json:"user_id"`
 	Name           string     `json:"name"`
@@ -62,10 +61,9 @@ type FileDTO struct {
 	ExpiresAt      *string    `json:"expires_at,omitempty"`
 }
 
-const recycleBinRetentionDays = 30
-
 func fileToDTO(f *model.File) FileDTO {
 	dto := FileDTO{
+		IsFavorite:     f.IsFavorite,
 		ID:             f.ID,
 		UserID:         f.UserID,
 		Name:           f.Name,
@@ -80,74 +78,8 @@ func fileToDTO(f *model.File) FileDTO {
 	if f.DeletedAt != nil {
 		deletedAt := f.DeletedAt.Format(time.RFC3339)
 		dto.DeletedAt = &deletedAt
-		expiresAt := f.DeletedAt.Add(recycleBinRetentionDays * 24 * time.Hour).Format(time.RFC3339)
-		dto.ExpiresAt = &expiresAt
 	}
 	return dto
-}
-
-func (s *FileService) Upload(ctx context.Context, userID uuid.UUID, fileHeader *multipart.FileHeader, parentFolderID *uuid.UUID) (*FileDTO, error) {
-	if fileHeader.Size > s.maxSize {
-		return nil, model.ErrFileTooLarge
-	}
-
-	if parentFolderID != nil {
-		folder, err := s.folderRepo.GetByID(ctx, *parentFolderID, userID)
-		if err != nil {
-			return nil, model.ErrForbidden
-		}
-		if folder.IsDeleted {
-			return nil, model.ErrNotFound
-		}
-
-	}
-
-	file, err := fileHeader.Open()
-	if err != nil {
-		return nil, fmt.Errorf("failed to open uploaded file: %w", err)
-	}
-	defer file.Close()
-
-	// Sniff the first bytes server-side; never trust the client-declared
-	// Content-Type. The sniffed prefix is fed back into the upload stream.
-	prefix := make([]byte, 512)
-	n, readErr := io.ReadFull(file, prefix)
-	if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
-		return nil, fmt.Errorf("failed to read uploaded file: %w", readErr)
-	}
-	prefix = prefix[:n]
-	mimeType := detectMimeType(fileHeader.Filename, prefix)
-
-	objectKey := fmt.Sprintf("objects/%s", uuid.New().String())
-	hasher := sha256.New()
-	content := io.MultiReader(bytes.NewReader(prefix), file)
-	teeReader := io.TeeReader(content, hasher)
-
-	if err := s.storage.Upload(ctx, objectKey, teeReader, fileHeader.Size, mimeType); err != nil {
-		return nil, fmt.Errorf("failed to upload to storage: %w", err)
-	}
-
-	sha256Hash := hex.EncodeToString(hasher.Sum(nil))
-
-	fileModel := &model.File{
-		UserID:         userID,
-		Name:           fileHeader.Filename,
-		ObjectKey:      objectKey,
-		Size:           fileHeader.Size,
-		MimeType:       mimeType,
-		SHA256Hash:     sha256Hash,
-		ParentFolderID: parentFolderID,
-	}
-
-	if err := s.fileRepo.Insert(ctx, fileModel); err != nil {
-		if cleanupErr := s.storage.Delete(ctx, objectKey); cleanupErr != nil {
-			log.Printf("failed to clean up object %s after DB insert failure: %v", objectKey, cleanupErr)
-		}
-		return nil, err
-	}
-
-	dto := fileToDTO(fileModel)
-	return &dto, nil
 }
 
 func (s *FileService) GetFile(ctx context.Context, fileID uuid.UUID, userID uuid.UUID) (*FileDTO, error) {
@@ -219,6 +151,9 @@ func (s *FileService) Update(ctx context.Context, fileID uuid.UUID, userID uuid.
 	}
 
 	if name != nil {
+		if !ValidUploadName(*name) {
+			return nil, model.ErrInvalidInput
+		}
 		file.Name = *name
 	}
 	if parentFolderID.Valid {

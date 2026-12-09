@@ -66,7 +66,10 @@ func (s *AuthService) SeedAdmin(ctx context.Context) error {
 				return err
 			}
 		}
-		return s.userRepo.UpdatePassword(ctx, existing.ID, hash)
+		if auth.VerifyPassword(existing.PasswordHash, s.adminPassword) == nil {
+			return nil
+		}
+		return s.refreshTokenRepo.ChangePassword(ctx, existing.ID, existing.PasswordHash, hash)
 	}
 
 	user := &model.User{
@@ -84,8 +87,9 @@ type AuthRegisterInput struct {
 }
 
 type AuthLoginInput struct {
-	Email    string
-	Password string
+	UserAgent string
+	Email     string
+	Password  string
 }
 
 type TokenPair struct {
@@ -99,7 +103,7 @@ func (s *AuthService) Register(ctx context.Context, input AuthRegisterInput) (*m
 	if email == "" {
 		return nil, model.ErrInvalidInput
 	}
-	if len(input.Password) < 8 {
+	if len(input.Password) < 8 || len(input.Password) > 72 {
 		return nil, model.ErrInvalidInput
 	}
 
@@ -144,8 +148,12 @@ func (s *AuthService) Login(ctx context.Context, input AuthLoginInput) (*TokenPa
 		return nil, nil, model.ErrUnauthenticated
 	}
 
-	pair, err := s.generateTokenPair(ctx, user.ID, user.Email, user.IsAdmin)
+	pair, token, err := s.generateTokenPair(user, uuid.New())
 	if err != nil {
+		return nil, nil, err
+	}
+	token.Device = loginDevice(input.UserAgent)
+	if err := s.refreshTokenRepo.Insert(ctx, token, user.PasswordHash); err != nil {
 		return nil, nil, err
 	}
 
@@ -158,94 +166,127 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken string) (*TokenP
 		return nil, model.ErrInvalidInput
 	}
 
-	tokenUUID, err := uuid.Parse(tokenID)
+	id, err := uuid.Parse(tokenID)
 	if err != nil {
 		return nil, model.ErrInvalidInput
 	}
-
-	stored, err := s.refreshTokenRepo.GetByID(ctx, tokenUUID)
+	stored, err := s.refreshTokenRepo.GetByID(ctx, id)
 	if err != nil {
-		if errors.Is(err, model.ErrNotFound) {
-			return nil, model.ErrTokenExpired
-		}
 		return nil, err
 	}
-
 	if stored.IsRevoked {
-		s.refreshTokenRepo.RevokeAllForUser(ctx, stored.UserID)
+		if err := s.refreshTokenRepo.RevokeAllForUser(ctx, stored.UserID); err != nil {
+			return nil, err
+		}
 		return nil, model.ErrTokenRevoked
 	}
-
-	if time.Now().After(stored.ExpiresAt) {
+	if !time.Now().Before(stored.ExpiresAt) {
 		return nil, model.ErrTokenExpired
 	}
-
 	if err := s.refreshSvc.VerifyRefreshToken(secret, stored.TokenHash); err != nil {
 		return nil, model.ErrTokenRevoked
 	}
-
-	s.refreshTokenRepo.MarkRevoked(ctx, stored.ID)
 
 	user, err := s.userRepo.GetByID(ctx, stored.UserID)
 	if err != nil {
 		return nil, err
 	}
-
-	return s.generateTokenPair(ctx, user.ID, user.Email, user.IsAdmin)
+	pair, next, err := s.generateTokenPair(user, stored.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.refreshTokenRepo.Rotate(ctx, stored.ID, next); err != nil {
+		return nil, err
+	}
+	return pair, nil
 }
 
-func (s *AuthService) Logout(ctx context.Context, userID uuid.UUID, refreshToken string) error {
-	tokenID, _, err := s.refreshSvc.ParseRefreshToken(refreshToken)
-	if err != nil {
+func (s *AuthService) ListSessions(ctx context.Context, userID, currentID uuid.UUID) ([]model.LoginSession, error) {
+	return s.refreshTokenRepo.ListSessions(ctx, userID, currentID)
+}
+
+func (s *AuthService) RevokeSession(ctx context.Context, userID, sessionID uuid.UUID) error {
+	return s.refreshTokenRepo.RevokeSession(ctx, userID, sessionID)
+}
+
+func (s *AuthService) RevokeAllSessions(ctx context.Context, userID uuid.UUID) error {
+	return s.refreshTokenRepo.RevokeAllForUser(ctx, userID)
+}
+
+func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, current, next string) error {
+	if len(next) < 8 || len(next) > 72 || len(current) > 72 || current == next {
 		return model.ErrInvalidInput
 	}
-
-	tokenUUID, err := uuid.Parse(tokenID)
+	user, err := s.userRepo.GetByID(ctx, userID)
 	if err != nil {
-		return model.ErrInvalidInput
-	}
-
-	stored, err := s.refreshTokenRepo.GetByID(ctx, tokenUUID)
-	if err != nil {
-		if errors.Is(err, model.ErrNotFound) {
-			return nil
-		}
 		return err
 	}
-
-	if stored.UserID != userID {
-		return model.ErrNotFound
+	// The configured super administrator's password is managed by the host.
+	if s.adminEmail != "" && strings.EqualFold(user.Email, s.adminEmail) {
+		return model.ErrForbidden
 	}
-
-	return s.refreshTokenRepo.MarkRevoked(ctx, stored.ID)
+	if err := auth.VerifyPassword(user.PasswordHash, current); err != nil {
+		return model.ErrIncorrectPassword
+	}
+	hash, err := auth.HashPassword(next)
+	if err != nil {
+		return err
+	}
+	return s.refreshTokenRepo.ChangePassword(ctx, userID, user.PasswordHash, hash)
 }
 
-func (s *AuthService) generateTokenPair(ctx context.Context, userID uuid.UUID, email string, isAdmin bool) (*TokenPair, error) {
-	accessToken, err := s.jwtService.GenerateAccessTokenWithAdmin(userID, email, isAdmin)
+func (s *AuthService) generateTokenPair(user *model.User, sessionID uuid.UUID) (*TokenPair, *model.RefreshToken, error) {
+	accessToken, err := s.jwtService.GenerateSessionAccessToken(user.ID, user.Email, user.IsAdmin, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
 	tokenID, secret, hashedSecret, err := s.refreshSvc.GenerateRefreshToken()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
-	refreshTokenModel := &model.RefreshToken{
-		UserID:    userID,
-		TokenHash: hashedSecret,
-		ExpiresAt: time.Now().Add(s.refreshExpiry),
+	id, err := uuid.Parse(tokenID)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	if err := s.refreshTokenRepo.Insert(ctx, refreshTokenModel); err != nil {
-		return nil, err
-	}
-
-	combinedToken := tokenID + "." + secret
 
 	return &TokenPair{
 		AccessToken:  accessToken,
-		RefreshToken: combinedToken,
+		RefreshToken: tokenID + "." + secret,
 		ExpiresIn:    int(s.accessExpiry.Seconds()),
+	}, &model.RefreshToken{
+		ID:        id,
+		UserID:    user.ID,
+		SessionID: sessionID,
+		TokenHash: hashedSecret,
+		ExpiresAt: time.Now().Add(s.refreshExpiry),
 	}, nil
+}
+
+func loginDevice(userAgent string) string {
+	userAgent = strings.ToLower(userAgent)
+	browser := "Unknown client"
+	switch {
+	case strings.Contains(userAgent, "edg/"):
+		browser = "Edge"
+	case strings.Contains(userAgent, "firefox/") || strings.Contains(userAgent, "fxios/"):
+		browser = "Firefox"
+	case strings.Contains(userAgent, "chrome/") || strings.Contains(userAgent, "crios/"):
+		browser = "Chrome"
+	case strings.Contains(userAgent, "safari/"):
+		browser = "Safari"
+	}
+	switch {
+	case strings.Contains(userAgent, "iphone") || strings.Contains(userAgent, "ipad"):
+		return browser + " on iOS"
+	case strings.Contains(userAgent, "android"):
+		return browser + " on Android"
+	case strings.Contains(userAgent, "windows"):
+		return browser + " on Windows"
+	case strings.Contains(userAgent, "macintosh"):
+		return browser + " on macOS"
+	case strings.Contains(userAgent, "linux"):
+		return browser + " on Linux"
+	default:
+		return browser
+	}
 }

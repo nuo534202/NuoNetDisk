@@ -85,7 +85,7 @@ func TestContentDisposition(t *testing.T) {
 		t.Errorf("unexpected ASCII header: %q", ascii)
 	}
 
-	unicode := httputil.ContentDisposition("attachment", "报告.txt")
+	unicode := httputil.ContentDisposition("attachment", "caf\u00e9.txt")
 	if !strings.Contains(unicode, "filename*=utf-8''") {
 		t.Errorf("expected RFC 5987 encoding, got %q", unicode)
 	}

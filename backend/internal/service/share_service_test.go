@@ -246,7 +246,7 @@ func TestSharedFolderScopesBrowsingAndFiles(t *testing.T) {
 		t.Fatalf("expected outside folder to be rejected, got %v", err)
 	}
 
-	reader, _, _, _, err := svc.OpenSharedFile(context.Background(), link.Token, insideFile.ID, "", false)
+	reader, _, err := svc.OpenSharedFile(context.Background(), link.Token, insideFile.ID, "", false)
 	if err != nil {
 		t.Fatalf("inside file download failed: %v", err)
 	}
@@ -256,7 +256,7 @@ func TestSharedFolderScopesBrowsingAndFiles(t *testing.T) {
 		t.Errorf("content = %q", data)
 	}
 
-	if _, _, _, _, err := svc.OpenSharedFile(context.Background(), link.Token, outsideFile.ID, "", false); !errors.Is(err, model.ErrNotFound) {
+	if _, _, err := svc.OpenSharedFile(context.Background(), link.Token, outsideFile.ID, "", false); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("expected outside file to be rejected, got %v", err)
 	}
 }
@@ -275,7 +275,7 @@ func TestSharedFileLinkOnlyServesItsFile(t *testing.T) {
 		"obj-other":  "other",
 	}}, "test-secret", time.Hour)
 
-	if _, _, _, _, err := svc.OpenSharedFile(context.Background(), link.Token, other.ID, "", false); !errors.Is(err, model.ErrNotFound) {
+	if _, _, err := svc.OpenSharedFile(context.Background(), link.Token, other.ID, "", false); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("expected other file to be rejected, got %v", err)
 	}
 }
@@ -297,7 +297,7 @@ func TestShareDownloadLimit(t *testing.T) {
 
 	link.DownloadCount = 0
 	links.incrementErr = model.ErrNotFound
-	if _, _, _, _, err := svc.OpenSharedFile(context.Background(), link.Token, file.ID, "", true); !errors.Is(err, model.ErrNotFound) {
+	if _, _, err := svc.OpenSharedFile(context.Background(), link.Token, file.ID, "", true); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("expected increment failure to surface as NotFound, got %v", err)
 	}
 }

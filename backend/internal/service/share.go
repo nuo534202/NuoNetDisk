@@ -478,36 +478,36 @@ func (s *ShareService) resolveSharedFile(ctx context.Context, link *model.ShareL
 // OpenSharedFile validates a share link and returns a streaming reader for the
 // requested file. When countDownload is true the share's download counter is
 // updated atomically, enforcing max_downloads.
-func (s *ShareService) OpenSharedFile(ctx context.Context, token string, fileID uuid.UUID, access string, countDownload bool) (io.ReadCloser, string, int64, string, error) {
+func (s *ShareService) OpenSharedFile(ctx context.Context, token string, fileID uuid.UUID, access string, countDownload bool) (io.ReadCloser, *model.File, error) {
 	link, err := s.GetByToken(ctx, token)
 	if err != nil {
-		return nil, "", 0, "", err
+		return nil, nil, err
 	}
 	if err := s.authorize(link, access); err != nil {
-		return nil, "", 0, "", err
+		return nil, nil, err
 	}
 
 	file, err := s.resolveSharedFile(ctx, link, fileID)
 	if err != nil {
-		return nil, "", 0, "", err
+		return nil, nil, err
 	}
 
 	reader, err := s.storage.Download(ctx, file.ObjectKey)
 	if err != nil {
-		return nil, "", 0, "", err
+		return nil, nil, err
 	}
 
 	if countDownload {
 		if err := s.shareRepo.IncrementDownloadCount(ctx, link.ID); err != nil {
 			_ = reader.Close()
 			if errors.Is(err, model.ErrNotFound) {
-				return nil, "", 0, "", model.ErrNotFound
+				return nil, nil, model.ErrNotFound
 			}
-			return nil, "", 0, "", err
+			return nil, nil, err
 		}
 	}
 
-	return reader, file.Name, file.Size, file.MimeType, nil
+	return reader, file, nil
 }
 
 // GetSharedFolderForArchive validates a folder share and returns the owner and
