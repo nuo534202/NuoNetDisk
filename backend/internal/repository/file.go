@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,26 +20,17 @@ func NewFileRepository(pool *pgxpool.Pool) *FileRepository {
 	return &FileRepository{pool: pool}
 }
 
-func (r *FileRepository) Insert(ctx context.Context, file *model.File) error {
-	query := `
-		INSERT INTO files (user_id, name, object_key, size, mime_type, sha256_hash, parent_folder_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		RETURNING id, version, created_at, updated_at`
-	return r.pool.QueryRow(ctx, query,
-		file.UserID, file.Name, file.ObjectKey, file.Size, file.MimeType, file.SHA256Hash, file.ParentFolderID).
-		Scan(&file.ID, &file.Version, &file.CreatedAt, &file.UpdatedAt)
-}
-
 func (r *FileRepository) GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*model.File, error) {
 	query := `
 		SELECT id, user_id, name, object_key, size, mime_type, sha256_hash,
-		       parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
+		       parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at,
+ EXISTS (SELECT 1 FROM favorites s WHERE s.user_id = $2 AND s.file_id = files.id)
 		FROM files WHERE id = $1 AND user_id = $2`
 	file := &model.File{}
 	err := r.pool.QueryRow(ctx, query, id, userID).
 		Scan(&file.ID, &file.UserID, &file.Name, &file.ObjectKey, &file.Size, &file.MimeType,
 			&file.SHA256Hash, &file.ParentFolderID, &file.IsDeleted, &file.DeletedAt,
-			&file.Version, &file.CreatedAt, &file.UpdatedAt)
+			&file.Version, &file.CreatedAt, &file.UpdatedAt, &file.IsFavorite)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, model.ErrNotFound
@@ -70,7 +60,8 @@ func (r *FileRepository) ListByFolder(ctx context.Context, userID uuid.UUID, fol
 
 	query := fmt.Sprintf(`
 		SELECT id, user_id, name, object_key, size, mime_type, sha256_hash,
-		       parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
+		       parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at,
+		       EXISTS (SELECT 1 FROM favorites s WHERE s.user_id = $1 AND s.file_id = files.id)
 		FROM files
 		WHERE user_id = $1 AND parent_folder_id IS NOT DISTINCT FROM $2 AND is_deleted = FALSE
 		ORDER BY %s %s
@@ -87,7 +78,7 @@ func (r *FileRepository) ListByFolder(ctx context.Context, userID uuid.UUID, fol
 		f := &model.File{}
 		err := rows.Scan(&f.ID, &f.UserID, &f.Name, &f.ObjectKey, &f.Size, &f.MimeType,
 			&f.SHA256Hash, &f.ParentFolderID, &f.IsDeleted, &f.DeletedAt,
-			&f.Version, &f.CreatedAt, &f.UpdatedAt)
+			&f.Version, &f.CreatedAt, &f.UpdatedAt, &f.IsFavorite)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -101,61 +92,30 @@ func (r *FileRepository) Update(ctx context.Context, file *model.File) error {
 		UPDATE files SET name = $1, parent_folder_id = $2, version = version + 1, updated_at = NOW()
 		WHERE id = $3 AND user_id = $4 AND version = $5 AND is_deleted = FALSE
 		RETURNING version, updated_at`
-	tag, err := r.pool.Exec(ctx, query, file.Name, file.ParentFolderID, file.ID, file.UserID, file.Version)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrConflict
-	}
-	file.Version++
-	file.UpdatedAt = time.Now()
-	return nil
-}
-
-func (r *FileRepository) SoftDelete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
-	query := `
-		UPDATE files SET is_deleted = TRUE, deleted_at = NOW(), version = version + 1, updated_at = NOW()
-		WHERE id = $1 AND user_id = $2 AND is_deleted = FALSE`
-	tag, err := r.pool.Exec(ctx, query, id, userID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrNotFound
-	}
-	return nil
-}
-
-func (r *FileRepository) HardDelete(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM files WHERE id = $1`
-	tag, err := r.pool.Exec(ctx, query, id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrNotFound
-	}
-	return nil
-}
-
-func (r *FileRepository) GetDeletedByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*model.File, error) {
-	query := `
-		SELECT id, user_id, name, object_key, size, mime_type, sha256_hash,
-		       parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
-		FROM files WHERE id = $1 AND user_id = $2 AND is_deleted = TRUE`
-	file := &model.File{}
-	err := r.pool.QueryRow(ctx, query, id, userID).
-		Scan(&file.ID, &file.UserID, &file.Name, &file.ObjectKey, &file.Size, &file.MimeType,
-			&file.SHA256Hash, &file.ParentFolderID, &file.IsDeleted, &file.DeletedAt,
-			&file.Version, &file.CreatedAt, &file.UpdatedAt)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, model.ErrNotFound
+	return withUserWrite(ctx, r.pool, file.UserID, func(tx pgx.Tx) error {
+		if err := requireLiveFolder(ctx, tx, file.UserID, file.ParentFolderID); err != nil {
+			return err
 		}
-		return nil, err
-	}
-	return file, nil
+		err := tx.QueryRow(ctx, query, file.Name, file.ParentFolderID, file.ID, file.UserID, file.Version).Scan(&file.Version, &file.UpdatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.ErrConflict
+		}
+		return writeConflict(err)
+	})
+}
+
+func (r *FileRepository) SoftDelete(ctx context.Context, id, userID uuid.UUID) error {
+	return withUserWrite(ctx, r.pool, userID, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE files SET is_deleted=TRUE, deleted_at=NOW(), version=version+1, updated_at=NOW()
+            WHERE id=$1 AND user_id=$2 AND NOT is_deleted`, id, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return model.ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (r *FileRepository) ListDeleted(ctx context.Context, userID uuid.UUID, offset, limit int) ([]*model.File, int, error) {
@@ -192,39 +152,6 @@ func (r *FileRepository) ListDeleted(ctx context.Context, userID uuid.UUID, offs
 		files = append(files, f)
 	}
 	return files, total, rows.Err()
-}
-
-func (r *FileRepository) GetObjectKeysByFolderID(ctx context.Context, folderID uuid.UUID) ([]string, error) {
-	query := `SELECT object_key FROM files WHERE parent_folder_id = $1 AND is_deleted = FALSE`
-	rows, err := r.pool.Query(ctx, query, folderID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var keys []string
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
-}
-
-func (r *FileRepository) Restore(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
-	query := `
-		UPDATE files SET is_deleted = FALSE, deleted_at = NULL, version = version + 1, updated_at = NOW()
-		WHERE id = $1 AND user_id = $2 AND is_deleted = TRUE`
-	tag, err := r.pool.Exec(ctx, query, id, userID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrNotFound
-	}
-	return nil
 }
 
 const fileColumns = `id, user_id, name, object_key, size, mime_type, sha256_hash,

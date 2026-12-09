@@ -17,7 +17,218 @@ components:
       scheme: bearer
       bearerFormat: JWT
 
+  parameters:
+    PageOffset:
+      name: offset
+      in: query
+      schema: {type: integer, minimum: 0, default: 0}
+    PageLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    FileID:
+      name: fileId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    FileVersionNumber:
+      name: version
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    FavoriteResourceType:
+      name: resourceType
+      in: path
+      required: true
+      schema: {type: string, enum: [file, folder]}
+    FavoriteResourceId:
+      name: resourceId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    QuotaUserId:
+      name: userId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    SessionId:
+      name: sessionId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    UploadName:
+      name: name
+      in: query
+      description: File name for an application/octet-stream upload.
+      schema: {type: string, maxLength: 255}
+    UploadFolder:
+      name: parent_folder_id
+      in: query
+      description: Destination folder for an application/octet-stream upload. Omit for root.
+      schema: {type: string, format: uuid}
+
+  responses:
+    InvalidInput:
+      description: Invalid input
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    AuthenticationRequired:
+      description: Authentication required or session revoked
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    Forbidden:
+      description: Operation not allowed for this account
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    ResourceNotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    UploadTooLarge:
+      description: File exceeds the maximum upload size
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    LengthRequired:
+      description: The request body length is required for binary uploads
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    WriteConflict:
+      description: The request conflicts with the current resource state
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    QuotaExceeded:
+      description: The upload exceeds the account storage quota
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ErrorResponse"}
+    DeletionPending:
+      description: Metadata removed and object cleanup queued for retry
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [pending]
+            properties:
+              pending: {type: boolean, enum: [true]}
+
   schemas:
+    StorageUsage:
+      type: object
+      required: [used_bytes, active_bytes, history_bytes, trash_bytes, pending_bytes, quota_bytes]
+      properties:
+        used_bytes: {type: integer, format: int64}
+        active_bytes: {type: integer, format: int64}
+        history_bytes: {type: integer, format: int64}
+        trash_bytes: {type: integer, format: int64}
+        pending_bytes: {type: integer, format: int64}
+        quota_bytes: {type: integer, format: int64, nullable: true}
+      description: Usage includes live files, history, trash with its versions, and reservations or objects pending cleanup. A null quota means unlimited.
+
+    StorageQuotaRequest:
+      type: object
+      required: [quota_bytes]
+      properties:
+        quota_bytes: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991, nullable: true}
+
+    FileVersion:
+      type: object
+      required: [number, size, mime_type, sha256_hash, created_at, is_current]
+      properties:
+        number: {type: integer, minimum: 1}
+        size: {type: integer, format: int64}
+        mime_type: {type: string}
+        sha256_hash: {type: string}
+        created_at: {type: string, format: date-time}
+        is_current: {type: boolean}
+
+    DriveShortcut:
+      type: object
+      required: [id, resource_type, name, location, recorded_at]
+      properties:
+        id: {type: string, format: uuid}
+        resource_type: {type: string, enum: [file, folder]}
+        name: {type: string}
+        location:
+          type: string
+          description: Slash-separated parent folder path, empty for root.
+        recorded_at: {type: string, format: date-time}
+
+    DriveActivity:
+      type: object
+      required: [id, action, resource_type, recorded_at]
+      properties:
+        id: {type: string}
+        action:
+          type: string
+          enum: [upload, download, preview, move, rename, create, delete, restore, purge, share, revoke, archive, version_upload, version_download, version_restore]
+        resource_type: {type: string, enum: [file, folder, share, selection]}
+        resource_id: {type: string, format: uuid}
+        resource_name: {type: string}
+        owner_email: {type: string, format: email}
+        via_share: {type: boolean}
+        recorded_at: {type: string, format: date-time}
+      description: The personal view includes resource details. The administrator view identifies the account without returning private resource names or identifiers.
+
+    LoginSession:
+      type: object
+      required: [id, device, created_at, last_refreshed_at, expires_at, is_current]
+      properties:
+        id: {type: string, format: uuid}
+        device: {type: string}
+        created_at: {type: string, format: date-time}
+        last_refreshed_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        is_current: {type: boolean}
+
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: {type: string, format: password, maxLength: 72}
+        new_password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          description: Limited to 72 UTF-8 bytes.
+
+    FileVersionPage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileVersion"
+        has_more: {type: boolean}
+
+    DriveShortcutPage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DriveShortcut"
+        has_more: {type: boolean}
+
+    DriveActivityPage:
+      type: object
+      required: [items, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DriveActivity"
+        has_more: {type: boolean}
+
     ErrorResponse:
       type: object
       required:
@@ -86,7 +297,7 @@ components:
         password:
           type: string
           minLength: 8
-          maxLength: 128
+          maxLength: 72
 
     AuthLoginRequest:
       type: object
@@ -122,6 +333,9 @@ components:
     File:
       type: object
       properties:
+        is_favorite:
+          type: boolean
+          description: Whether the owner favorited this item. Included in directory listings.
         id:
           type: string
           format: uuid
@@ -163,6 +377,9 @@ components:
     Folder:
       type: object
       properties:
+        is_favorite:
+          type: boolean
+          description: Whether the owner favorited this item. Included in directory listings.
         id:
           type: string
           format: uuid
@@ -541,23 +758,21 @@ components:
       properties:
         display_name:
           type: string
-          description: Display name (1-100 characters)
-        avatar_url:
-          type: string
-          description: URL of the user's avatar image (max 500 characters)
+          description: Display name (1-100 bytes)
         bio:
           type: string
-          description: Short user biography (max 2000 characters)
+          description: Short user biography (max 2000 bytes)
         gender:
           type: string
-          description: Gender (male, female, other, prefer_not_to_say)
-          enum: ["", male, female, other, prefer_not_to_say]
+          description: Gender (male or female; empty means prefer not to say)
+          enum: ["", male, female]
 
     UpdateFileRequest:
       type: object
       properties:
         name:
           type: string
+          maxLength: 255
         parent_folder_id:
           type: string
           format: uuid
@@ -570,6 +785,7 @@ components:
       properties:
         name:
           type: string
+          maxLength: 255
         parent_folder_id:
           type: string
           format: uuid
@@ -589,6 +805,7 @@ components:
       properties:
         name:
           type: string
+          maxLength: 255
         parent_folder_id:
           type: string
           format: uuid
@@ -693,16 +910,10 @@ paths:
     post:
       tags:
         - Auth
-      summary: Log out and revoke refresh token
+      summary: Log out and revoke the login session
       operationId: logout
       security:
         - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AuthRefreshRequest"
       responses:
         "204":
           description: Logout successful
@@ -774,6 +985,52 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /user/me/avatar:
+    get:
+      tags: [User]
+      summary: Download the signed-in user's avatar
+      operationId: downloadMyAvatar
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Avatar image
+          content:
+            image/*:
+              schema: {type: string, format: binary}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+    post:
+      tags: [User]
+      summary: Upload an avatar for the signed-in user
+      operationId: uploadMyAvatar
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [avatar]
+              properties:
+                avatar: {type: string, format: binary}
+      responses:
+        "200":
+          description: Updated user profile
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/User"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "413":
+          $ref: "#/components/responses/UploadTooLarge"
+
   /files:
     get:
       tags:
@@ -834,11 +1091,17 @@ paths:
         - Files
       summary: Upload a file
       operationId: uploadFile
+      description: Binary uploads require a known Content-Length and the name parameter. Multipart uploads reserve up to the available quota and maximum file size before the body is read. Only file bytes count after completion.
       security:
         - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/UploadName"
+        - $ref: "#/components/parameters/UploadFolder"
       requestBody:
         required: true
         content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
           multipart/form-data:
             schema:
               type: object
@@ -879,6 +1142,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+        "411":
+          $ref: "#/components/responses/LengthRequired"
+        "409":
+          $ref: "#/components/responses/QuotaExceeded"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
 
   /files/{fileId}:
     get:
@@ -1256,43 +1526,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-    /ancestors:
-      get:
-        tags:
-          - Folders
-        summary: Get folder ancestor chain from root to the given folder
-        operationId: getFolderAncestors
-        security:
-          - BearerAuth: []
-        parameters:
-          - name: folderId
-            in: path
-            required: true
-            schema:
-              type: string
-              format: uuid
-        responses:
-          "200":
-            description: Ancestor chain (root first, current folder last)
-            content:
-              application/json:
-                schema:
-                  type: array
-                  items:
-                    $ref: "#/components/schemas/AncestorFolder"
-          "401":
-            description: Unauthenticated
-            content:
-              application/json:
-                schema:
-                  $ref: "#/components/schemas/ErrorResponse"
-          "404":
-            description: Folder not found
-            content:
-              application/json:
-                schema:
-                  $ref: "#/components/schemas/ErrorResponse"
-
     patch:
       tags:
         - Folders
@@ -1356,6 +1589,43 @@ paths:
       responses:
         "204":
           description: Folder and contents soft-deleted
+        "401":
+          description: Unauthenticated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Folder not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /folders/{folderId}/ancestors:
+    get:
+      tags:
+        - Folders
+      summary: Get folder ancestor chain from root to the given folder
+      operationId: getFolderAncestors
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: folderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Ancestor chain (root first, current folder last)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AncestorFolder"
         "401":
           description: Unauthenticated
           content:
@@ -1776,6 +2046,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
 
   /recycle-bin/restore/folder/{folderId}:
     post:
@@ -1811,6 +2083,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
 
   /recycle-bin/file/{fileId}:
     delete:
@@ -1821,6 +2095,10 @@ paths:
       security:
         - BearerAuth: []
       parameters:
+        - name: confirm
+          in: query
+          required: true
+          schema: {type: string, enum: ["true"]}
         - name: fileId
           in: path
           required: true
@@ -1828,6 +2106,10 @@ paths:
             type: string
             format: uuid
       responses:
+        "202":
+          $ref: "#/components/responses/DeletionPending"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
         "204":
           description: File permanently deleted
         "401":
@@ -1842,6 +2124,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
 
   /search:
     get:
@@ -2299,37 +2583,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /admin/users/role:
-    patch:
-      tags:
-        - Admin
-      summary: Set or remove admin role for a user
-      operationId: setAdminRole
-      security:
-        - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - user_id
-                - is_admin
-              properties:
-                user_id:
-                  type: string
-                  format: uuid
-                is_admin:
-                  type: boolean
-      responses:
-        "204":
-          description: Role updated
-        "400":
-          description: Invalid input
-        "403":
-          description: Forbidden
-
   /recycle-bin/folder/{folderId}:
     delete:
       tags:
@@ -2339,6 +2592,10 @@ paths:
       security:
         - BearerAuth: []
       parameters:
+        - name: confirm
+          in: query
+          required: true
+          schema: {type: string, enum: ["true"]}
         - name: folderId
           in: path
           required: true
@@ -2346,6 +2603,10 @@ paths:
             type: string
             format: uuid
       responses:
+        "202":
+          $ref: "#/components/responses/DeletionPending"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
         "204":
           description: Folder and contents permanently deleted
         "401":
@@ -2360,3 +2621,369 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /favorites:
+    get:
+      tags: [Files]
+      summary: List favorite files and folders
+      operationId: listFavorites
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Favorites
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DriveShortcutPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+
+  /favorites/{resourceType}/{resourceId}:
+    post:
+      tags: [Files]
+      summary: Add a favorite
+      operationId: addFavorite
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/FavoriteResourceType"
+        - $ref: "#/components/parameters/FavoriteResourceId"
+      responses:
+        "204":
+          description: Favorite saved
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    delete:
+      tags: [Files]
+      summary: Remove a favorite
+      operationId: removeFavorite
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/FavoriteResourceType"
+        - $ref: "#/components/parameters/FavoriteResourceId"
+      responses:
+        "204":
+          description: Favorite removed
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /recent:
+    get:
+      tags: [Files]
+      summary: List recently uploaded, downloaded, or previewed files
+      operationId: listRecentFiles
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Recent files
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DriveShortcutPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+
+  /activity:
+    get:
+      tags: [Files]
+      summary: List activity for the signed-in user
+      operationId: listActivity
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Activity
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DriveActivityPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+
+  /admin/activity:
+    get:
+      tags: [Admin]
+      summary: List account activity across the drive
+      operationId: listAdminActivity
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Activity without private resource details
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DriveActivityPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /user/me/storage:
+    get:
+      tags: [User]
+      summary: View personal storage usage and quota
+      operationId: getMyStorage
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Storage usage
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageUsage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+
+  /admin/users/{userId}/storage:
+    get:
+      tags: [Admin]
+      summary: View a user storage quota and usage
+      operationId: getUserStorage
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/QuotaUserId"
+      responses:
+        "200":
+          description: Storage usage
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageUsage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    patch:
+      tags: [Admin]
+      summary: Set or clear a user storage quota
+      operationId: setUserQuota
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/QuotaUserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/StorageQuotaRequest"}
+      responses:
+        "200":
+          description: Updated storage quota
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageUsage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /auth/password:
+    post:
+      tags: [Auth]
+      summary: Change the account password and revoke all sessions
+      operationId: changePassword
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ChangePasswordRequest"}
+      responses:
+        "204":
+          description: Password changed. Sign in again.
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /auth/sessions:
+    get:
+      tags: [Auth]
+      summary: List active login sessions
+      operationId: listLoginSessions
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Active sessions
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: "#/components/schemas/LoginSession"}}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+    delete:
+      tags: [Auth]
+      summary: Sign out of all sessions
+      operationId: revokeLoginSessions
+      security:
+        - BearerAuth: []
+      responses:
+        "204":
+          description: Sessions revoked
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+
+  /auth/sessions/{sessionId}:
+    delete:
+      tags: [Auth]
+      summary: Revoke one login session
+      operationId: revokeLoginSession
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SessionId"
+      responses:
+        "204":
+          description: Session revoked
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /files/{fileId}/versions:
+    get:
+      tags: [Files]
+      summary: List current and previous file versions
+      operationId: listFileVersions
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/FileID"
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: File versions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FileVersionPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Files]
+      summary: Upload new content for an existing file
+      operationId: uploadFileVersion
+      description: The request requires a known Content-Length. The file keeps its ID, name, location, and share links.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/FileID"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: New file version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FileVersion"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/QuotaExceeded"
+        "413":
+          $ref: "#/components/responses/UploadTooLarge"
+        "411":
+          $ref: "#/components/responses/LengthRequired"
+
+  /files/{fileId}/versions/{version}/download:
+    get:
+      tags: [Files]
+      summary: Download an authorized file version
+      operationId: downloadFileVersion
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/FileID"
+        - $ref: "#/components/parameters/FileVersionNumber"
+      responses:
+        "200":
+          description: File content stream
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /files/{fileId}/versions/{version}/restore:
+    post:
+      tags: [Files]
+      summary: Set a previous file version as current
+      operationId: restoreFileVersion
+      description: Keeps the displaced content in version history without duplicating stored bytes.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/FileID"
+        - $ref: "#/components/parameters/FileVersionNumber"
+      responses:
+        "200":
+          description: Restored file version
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/FileVersion"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"

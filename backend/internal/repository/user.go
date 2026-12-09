@@ -178,3 +178,12 @@ func (r *UserRepository) Update(ctx context.Context, user *model.User) error {
 	return r.pool.QueryRow(ctx, query, user.ID, user.DisplayName, user.AvatarURL, user.Bio, user.Gender).
 		Scan(&user.UpdatedAt)
 }
+
+func lockUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	var id uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE`, userID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.ErrNotFound
+	}
+	return err
+}

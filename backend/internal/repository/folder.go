@@ -3,8 +3,6 @@ package repository
 import (
 	"context"
 	"errors"
-	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -26,18 +24,24 @@ func (r *FolderRepository) Insert(ctx context.Context, folder *model.Folder) err
 		INSERT INTO folders (user_id, name, parent_folder_id)
 		VALUES ($1, $2, $3)
 		RETURNING id, version, created_at, updated_at`
-	return r.pool.QueryRow(ctx, query, folder.UserID, folder.Name, folder.ParentFolderID).
-		Scan(&folder.ID, &folder.Version, &folder.CreatedAt, &folder.UpdatedAt)
+	return withUserWrite(ctx, r.pool, folder.UserID, func(tx pgx.Tx) error {
+		if err := requireLiveFolder(ctx, tx, folder.UserID, folder.ParentFolderID); err != nil {
+			return err
+		}
+		return writeConflict(tx.QueryRow(ctx, query, folder.UserID, folder.Name, folder.ParentFolderID).
+			Scan(&folder.ID, &folder.Version, &folder.CreatedAt, &folder.UpdatedAt))
+	})
 }
 
 func (r *FolderRepository) GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*model.Folder, error) {
 	query := `
-		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
+		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at,
+ EXISTS (SELECT 1 FROM favorites s WHERE s.user_id = $2 AND s.folder_id = folders.id)
 		FROM folders WHERE id = $1 AND user_id = $2`
 	folder := &model.Folder{}
 	err := r.pool.QueryRow(ctx, query, id, userID).
 		Scan(&folder.ID, &folder.UserID, &folder.Name, &folder.ParentFolderID,
-			&folder.IsDeleted, &folder.DeletedAt, &folder.Version, &folder.CreatedAt, &folder.UpdatedAt)
+			&folder.IsDeleted, &folder.DeletedAt, &folder.Version, &folder.CreatedAt, &folder.UpdatedAt, &folder.IsFavorite)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, model.ErrNotFound
@@ -109,7 +113,8 @@ func (r *FolderRepository) ListByIDs(ctx context.Context, userID uuid.UUID, ids 
 
 func (r *FolderRepository) ListByParent(ctx context.Context, userID uuid.UUID, parentID *uuid.UUID) ([]*model.Folder, error) {
 	query := `
-		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at
+		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at,
+		       EXISTS (SELECT 1 FROM favorites s WHERE s.user_id = $1 AND s.folder_id = folders.id)
 		FROM folders
 		WHERE user_id = $1 AND parent_folder_id IS NOT DISTINCT FROM $2 AND is_deleted = FALSE
 		ORDER BY name ASC`
@@ -123,7 +128,7 @@ func (r *FolderRepository) ListByParent(ctx context.Context, userID uuid.UUID, p
 	for rows.Next() {
 		f := &model.Folder{}
 		err := rows.Scan(&f.ID, &f.UserID, &f.Name, &f.ParentFolderID,
-			&f.IsDeleted, &f.DeletedAt, &f.Version, &f.CreatedAt, &f.UpdatedAt)
+			&f.IsDeleted, &f.DeletedAt, &f.Version, &f.CreatedAt, &f.UpdatedAt, &f.IsFavorite)
 		if err != nil {
 			return nil, err
 		}
@@ -187,91 +192,47 @@ func (r *FolderRepository) Update(ctx context.Context, folder *model.Folder) err
 		UPDATE folders SET name = $1, parent_folder_id = $2, version = version + 1, updated_at = NOW()
 		WHERE id = $3 AND user_id = $4 AND version = $5 AND is_deleted = FALSE
 		RETURNING version, updated_at`
-	tag, err := r.pool.Exec(ctx, query, folder.Name, folder.ParentFolderID, folder.ID, folder.UserID, folder.Version)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrConflict
-	}
-	folder.Version++
-	folder.UpdatedAt = time.Now()
-	return nil
+	return withUserWrite(ctx, r.pool, folder.UserID, func(tx pgx.Tx) error {
+		if folder.ParentFolderID != nil {
+			if err := requireLiveFolder(ctx, tx, folder.UserID, folder.ParentFolderID); err != nil {
+				return err
+			}
+			descendant, err := isDescendant(ctx, tx, *folder.ParentFolderID, folder.ID, folder.UserID)
+			if err != nil {
+				return err
+			}
+			if descendant {
+				return model.ErrInvalidInput
+			}
+		}
+		err := tx.QueryRow(ctx, query, folder.Name, folder.ParentFolderID, folder.ID, folder.UserID, folder.Version).
+			Scan(&folder.Version, &folder.UpdatedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return model.ErrConflict
+		}
+		return writeConflict(err)
+	})
 }
 
-func (r *FolderRepository) SoftDelete(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
-	query := `
-		UPDATE folders SET is_deleted = TRUE, deleted_at = NOW(), version = version + 1, updated_at = NOW()
-		WHERE id = $1 AND user_id = $2 AND is_deleted = FALSE`
-	tag, err := r.pool.Exec(ctx, query, id, userID)
-	if err != nil {
+func (r *FolderRepository) SoftDeleteCascade(ctx context.Context, id, userID uuid.UUID) error {
+	return withUserWrite(ctx, r.pool, userID, func(tx pgx.Tx) error {
+		if err := requireLiveFolder(ctx, tx, userID, &id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+            WITH RECURSIVE tree AS (
+                SELECT $1::uuid AS id
+                UNION
+                SELECT f.id FROM folders f JOIN tree t ON f.parent_folder_id=t.id
+                WHERE f.user_id=$2 AND NOT f.is_deleted
+            ), removed AS (
+                UPDATE folders SET is_deleted=TRUE, deleted_at=NOW(), updated_at=NOW(), version=version+1
+                WHERE id IN (SELECT id FROM tree) RETURNING id
+            )
+            UPDATE files SET is_deleted=TRUE, deleted_at=NOW(), updated_at=NOW(), version=version+1
+            WHERE user_id=$2 AND NOT is_deleted AND parent_folder_id IN (SELECT id FROM removed)`, id, userID)
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrNotFound
-	}
-	return nil
-}
-
-func (r *FolderRepository) SoftDeleteCascade(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
-	now := time.Now()
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	_, err = tx.Exec(ctx, `
-		WITH RECURSIVE subfolders AS (
-			SELECT id FROM folders WHERE id = $1 AND user_id = $2
-			UNION ALL
-			SELECT f.id FROM folders f JOIN subfolders s ON f.parent_folder_id = s.id
-		)
-		UPDATE folders SET is_deleted = TRUE, deleted_at = $3, version = version + 1, updated_at = $3
-		WHERE id IN (SELECT id FROM subfolders)`, id, userID, now)
-	if err != nil {
-		return err
-	}
-
-	_, err = tx.Exec(ctx, `
-		WITH RECURSIVE subfolders AS (
-			SELECT id FROM folders WHERE id = $1 AND user_id = $2
-			UNION ALL
-			SELECT f.id FROM folders f JOIN subfolders s ON f.parent_folder_id = s.id
-		)
-		UPDATE files SET is_deleted = TRUE, deleted_at = $3, version = version + 1, updated_at = $3
-		WHERE parent_folder_id IN (SELECT id FROM subfolders)`, id, userID, now)
-	if err != nil {
-		return err
-	}
-
-	return tx.Commit(ctx)
-}
-
-func (r *FolderRepository) HardDelete(ctx context.Context, id uuid.UUID) error {
-	query := `DELETE FROM folders WHERE id = $1`
-	tag, err := r.pool.Exec(ctx, query, id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrNotFound
-	}
-	return nil
-}
-
-func (r *FolderRepository) Restore(ctx context.Context, id uuid.UUID, userID uuid.UUID) error {
-	query := `
-		UPDATE folders SET is_deleted = FALSE, deleted_at = NULL, version = version + 1, updated_at = NOW()
-		WHERE id = $1 AND user_id = $2 AND is_deleted = TRUE`
-	tag, err := r.pool.Exec(ctx, query, id, userID)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return model.ErrNotFound
-	}
-	return nil
+	})
 }
 
 type AncestorRow struct {
@@ -289,7 +250,7 @@ func (r *FolderRepository) GetAncestors(ctx context.Context, folderID uuid.UUID,
 			SELECT f.id, f.name, f.parent_folder_id, a.depth + 1
 			FROM folders f
 			JOIN ancestors a ON f.id = a.parent_folder_id
-			WHERE f.is_deleted = FALSE
+			WHERE f.user_id = $2 AND f.is_deleted = FALSE AND a.depth < 256
 		)
 		SELECT id, name, parent_folder_id FROM ancestors ORDER BY depth DESC`
 	rows, err := r.pool.Query(ctx, query, folderID, userID)
@@ -310,20 +271,18 @@ func (r *FolderRepository) GetAncestors(ctx context.Context, folderID uuid.UUID,
 }
 
 func (r *FolderRepository) IsDescendant(ctx context.Context, folderID, ancestorID uuid.UUID, userID uuid.UUID) (bool, error) {
-	query := `
-		WITH RECURSIVE ancestors AS (
-			SELECT id, parent_folder_id FROM folders WHERE id = $1 AND user_id = $3
-			UNION ALL
-			SELECT f.id, f.parent_folder_id FROM folders f
-			JOIN ancestors a ON f.id = a.parent_folder_id
-		)
-		SELECT EXISTS(SELECT 1 FROM ancestors WHERE parent_folder_id = $2)`
+	return isDescendant(ctx, r.pool, folderID, ancestorID, userID)
+}
+
+func isDescendant(ctx context.Context, db rowQuerier, folderID, ancestorID, userID uuid.UUID) (bool, error) {
 	var exists bool
-	err := r.pool.QueryRow(ctx, query, ancestorID, folderID, userID).Scan(&exists)
-	if err != nil {
-		return false, fmt.Errorf("failed to check descendant: %w", err)
-	}
-	return exists, nil
+	err := db.QueryRow(ctx, `WITH RECURSIVE ancestors AS (
+        SELECT id, parent_folder_id FROM folders WHERE id=$1 AND user_id=$3 AND NOT is_deleted
+        UNION
+        SELECT f.id, f.parent_folder_id FROM folders f JOIN ancestors a ON f.id=a.parent_folder_id
+        WHERE f.user_id=$3 AND NOT f.is_deleted
+    ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=$2)`, folderID, ancestorID, userID).Scan(&exists)
+	return exists, err
 }
 
 func (r *FolderRepository) Count(ctx context.Context) (int, error) {

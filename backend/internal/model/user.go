@@ -11,7 +11,7 @@ type User struct {
 	Email        string    `json:"email"`
 	PasswordHash string    `json:"-"`
 	DisplayName  string    `json:"display_name"`
-	AvatarURL    string    `json:"avatar_url"`
+	AvatarURL    string    `json:"-"`
 	Bio          string    `json:"bio"`
 	Gender       string    `json:"gender"`
 	IsAdmin      bool      `json:"is_admin"`

@@ -7,6 +7,7 @@ import (
 )
 
 type Folder struct {
+	IsFavorite     bool       `json:"is_favorite"`
 	ID             uuid.UUID  `json:"id"`
 	UserID         uuid.UUID  `json:"user_id"`
 	Name           string     `json:"name"`
