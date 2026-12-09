@@ -8,6 +8,12 @@
 - Global search across the drive with type, category, size, and modified-date filters plus sorting.
 - Upload queue with multi-file selection, concurrent uploads, per-file progress, cancel, and retry.
 - Batch operations: multi-select files and folders, then move, soft-delete, or download them as a streaming ZIP archive.
+- Favorites, recent files, and a personal activity log for files, folders, shares, archives, and versions.
+- Per-user storage quotas with usage split into current files, version history, recycle-bin contents, and pending cleanup.
+- File version history with streaming version upload, download, and restore while retaining the original file identity.
+- Account security: password changes, active-device listing, single-device sign-out, and global sign-out.
+- Recycle-bin cleanup now queues current and historical objects and retries RustFS deletion failures.
+- Admin activity view reports account-level actions without exposing private resource names or IDs.
 
 ### Security
 
@@ -15,12 +21,16 @@
 - Upload request bodies are capped with `http.MaxBytesReader` before multipart parsing.
 - Preview responses for active content (SVG/HTML/XML) are sandboxed with a restrictive CSP.
 - Share tokens are redacted from request logs.
+- JWT access tokens are bound to a revocable database-backed login session. Existing refresh tokens are revoked once during the login-session migration.
+- Nginx access logs omit query strings so bearer-token download links are not recorded.
+- Avatar uploads use a hard request limit, opaque object keys, and server-side MIME detection; profile updates no longer accept a client-supplied internal object key.
 - Download and preview filenames use RFC 5987-safe `Content-Disposition` headers.
 
 ### Infrastructure
 
 - Replaced MinIO with RustFS 1.0.7 (S3-compatible object store) after MinIO discontinued community images; the backend keeps using the minio-go SDK, its configuration moved to `S3_*` variables with legacy `MINIO_*` names still accepted, and the admin dashboard now reports the store as `services.object_storage`.
 - Added an opt-in PostgreSQL integration test for the search SQL (`E2E_DATABASE_URL`).
+- Added an opt-in PostgreSQL integration test covering quota reservations, version restore, favorites, recycle-bin restore and purge, activity records, and refresh-token session rotation (`E2E_DATABASE_URL`).
 
 ## v0.1.0 (2026-06-17)
 

@@ -10,9 +10,14 @@ NuoNetDisk is a self-hosted cloud storage platform. Upload, organize, and share 
 - **Global search** — Search names across the entire drive and filter by type, category, size, and modified date.
 - **Batch operations** — Select multiple files and folders to move, delete, or download as a single ZIP archive.
 - **Share links 2.0** — Create share links for files or folders with expiry, an optional password, and an optional download limit. The share page supports folder browsing, previews, file downloads, and downloading the whole folder as ZIP. Manage and revoke links from the Shares page.
-- **Recycle bin** — Deleted files and folders are soft-deleted with automatic expiration. Restore them before they're permanently removed.
-- **Account management** — Register with email and password, update your display name, and manage your session.
-- **JWT authentication** — Login state persists with access + refresh token rotation. Session ends on sign out.
+- **Favorites and recent files** — Star files or folders for quick access and reopen files you recently uploaded, downloaded, or previewed.
+- **Storage quotas** — See current files, version history, recycle-bin contents, and pending cleanup in one usage meter. Administrators can set or clear a per-user quota.
+- **File version history** — Upload a new version while keeping the file's ID, name, and location. Download or restore an earlier version from a dedicated history page.
+- **Activity log** — Track uploads, downloads, previews, moves, renames, recycle-bin actions, shares, archives, and version changes. Administrators see account-level activity without private file names.
+- **Account security** — Change your password, view active devices, sign out one device, or sign out everywhere.
+- **Recycle bin** — Deleted files and folders are soft-deleted with automatic expiration. Restore them before permanent deletion. Object-storage cleanup is queued and retried if RustFS is temporarily unavailable.
+- **Account management** — Register with email and password and update your display name, bio, gender, and avatar.
+- **JWT authentication** — Login state persists with rotating access and refresh tokens. Access tokens are bound to a revocable login session.
 - **End-to-end self-hosted** — Your data stays on your infrastructure. No data leaves your PostgreSQL and RustFS instances.
 
 ## Quick Start
@@ -73,7 +78,7 @@ The admin panel provides:
 - **Service health** — Live status indicators for PostgreSQL, RustFS, and the backend server.
 - **System resources** — Goroutine count, memory allocation, GC cycles.
 - **Storage statistics** — Total users, files, folders, storage usage, active shares, recycle bin count.
-- **User management** — View all registered users, promote or revoke admin roles.
+- **User management** — View registered users and set per-user storage quotas.
 
 ## Getting started
 
@@ -85,6 +90,9 @@ The admin panel provides:
 6. Deleted files go to **Recycle bin** (accessible from the top bar) where you can restore or permanently delete them.
 7. Share files or folders with the share button on any row. Choose an expiry, an optional password, and an optional download limit, then copy the generated link.
 8. Open the **Shares** page to see every link you created, copy it, open it, or revoke it.
+9. Star important files or folders and open **Favorites** for quick access. **Recent** shows the files you last uploaded, downloaded, previewed, or restored from version history.
+10. Choose **Version history** on a file to upload a new version, download an old version, or restore one.
+11. Open **Profile** to view storage usage, then **Account security** to change your password or manage devices.
 
 ## Default configuration
 
@@ -111,6 +119,10 @@ Default credentials and ports are set in `.env.example`. Change these before any
 - Preview responses for SVG/XML/HTML are sandboxed with a restrictive Content-Security-Policy.
 - Batch and shared-folder archives are streamed as ZIP without buffering file contents in memory.
 - Download URLs are served through the backend — object storage keys are never exposed to the frontend.
+- Access tokens are bound to a database-backed login session. Revoking a device invalidates its access and refresh tokens.
+- Quota accounting includes current files, retained versions, recycle-bin contents, and objects queued for upload or deletion.
+- Permanent deletion removes metadata first, queues the stored objects, and retries cleanup until RustFS confirms removal.
+- Nginx access logs omit query strings, so bearer tokens passed by download links are not recorded.
 
 ## Architecture overview
 
