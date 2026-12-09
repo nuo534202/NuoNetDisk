@@ -1,0 +1,195 @@
+.page {
+  color: var(--ink);
+  min-height: 100vh;
+}
+
+.header {
+  align-items: center;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  gap: var(--space-md);
+  justify-content: space-between;
+  padding: var(--space-md) clamp(16px, 4vw, 48px);
+}
+
+.header a,
+.row a,
+.actions a {
+  color: var(--ink);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.content {
+  margin: 0 auto;
+  max-width: 56rem;
+  padding: var(--space-xl) clamp(16px, 4vw, 48px);
+}
+
+.content h1 {
+  font-size: 1.75rem;
+  margin-bottom: var(--space-md);
+  overflow-wrap: anywhere;
+}
+
+.section {
+  margin-block: var(--space-lg);
+}
+
+.section h2 {
+  font-size: 1.125rem;
+  margin-bottom: var(--space-sm);
+}
+
+.rowList,
+.usage {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  list-style: none;
+}
+
+.row,
+.usage div {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  justify-content: space-between;
+  padding: var(--space-sm) var(--space-md);
+}
+
+.row + .row,
+.usage div + div {
+  border-top: 1px solid var(--hairline);
+}
+
+.rowTitle {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.row .meta {
+  display: block;
+}
+
+.actions,
+.pagination {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.pagination {
+  justify-content: flex-end;
+  margin-top: var(--space-md);
+}
+
+.page button,
+.button {
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.875rem;
+  min-height: 36px;
+  padding: 0.4rem 0.75rem;
+}
+
+.page button:hover:not(:disabled),
+.button:hover:not(:disabled) {
+  background: var(--surface-soft);
+}
+
+.page button:disabled,
+.button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.page .primary,
+button.primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.page .primary:hover:not(:disabled),
+button.primary:hover:not(:disabled) {
+  background: var(--primary-active);
+}
+
+.form {
+  align-items: start;
+  display: grid;
+  gap: var(--space-sm);
+  justify-items: start;
+  margin-block: var(--space-md);
+}
+
+.field {
+  display: grid;
+  gap: var(--space-xxs);
+  max-width: 100%;
+}
+
+.field input:not([type="file"]) {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  font: inherit;
+  min-width: min(20rem, 75vw);
+  padding: var(--space-xs);
+}
+
+.field input[type="file"] {
+  max-width: 100%;
+}
+
+.notice,
+.error {
+  font-size: 0.9rem;
+  margin-block: var(--space-sm);
+}
+
+.error {
+  color: #b91c1c;
+}
+
+.usage {
+  margin-top: var(--space-sm);
+}
+
+.usage dd {
+  font-family: var(--font-mono);
+}
+
+.meter {
+  accent-color: var(--primary);
+  height: 12px;
+  width: 100%;
+}
+
+.dialog {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  margin: auto;
+  max-height: 90vh;
+  padding: var(--space-lg);
+  width: min(32rem, calc(100vw - 32px));
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 32%);
+}
+
+.dialog h2 {
+  overflow-wrap: anywhere;
+}

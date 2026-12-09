@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../store/useAuth";
 import { adminService } from "../services/admin";
 import { getAccessToken } from "../services/api";
@@ -107,6 +107,7 @@ export default function AdminDashboardPage() {
           <span className={styles.navBtn} onClick={() => navigate("/admin/users")}>
             User Management
           </span>
+          <Link className={styles.navBtn} to="/admin/activity">Account activity</Link>
           {user?.is_super_admin && (
             <span className={styles.navBtn} onClick={() => navigate("/admin/create-admin")}>
               Create Admin

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { adminService } from "../services/admin";
 import { getAccessToken } from "../services/api";
 import type { AdminUser } from "../types";
@@ -160,11 +160,12 @@ export default function AdminUserManagementPage() {
                     <th>Gender</th>
                     <th>Role</th>
                     <th>Joined</th>
+                    <th>Storage</th>
                   </tr>
                 </thead>
                 <tbody>
                   {users.length === 0 ? (
-                    <tr><td colSpan={7} style={{ padding: "1rem", textAlign: "center", color: "var(--muted)" }}>No users found</td></tr>
+                    <tr><td colSpan={8} style={{ padding: "1rem", textAlign: "center", color: "var(--muted)" }}>No users found</td></tr>
                   ) : (
                     users.map((u) => (
                       <tr key={u.id}>
@@ -188,6 +189,7 @@ export default function AdminUserManagementPage() {
                           </span>
                         </td>
                         <td>{formatDate(u.created_at)}</td>
+                        <td><Link to={`/admin/users/${u.id}/storage`} state={{ email: u.email }}>Set quota</Link></td>
                       </tr>
                     ))
                   )}

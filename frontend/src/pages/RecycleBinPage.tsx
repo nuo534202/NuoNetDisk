@@ -5,6 +5,7 @@ import { recycleBinService } from "../services/recycleBin";
 import { SvgIcon } from "../components/icons";
 import { ICON_PATHS } from "../components/iconPaths";
 import { getExtension, getFileType } from "../utils/fileTypes";
+import { errorMessage } from "../utils/errorMessage";
 import type { File, Folder } from "../types";
 import styles from "./RecycleBinPage.module.css";
 
@@ -39,6 +40,9 @@ export default function RecycleBinPage() {
   const [tab, setTab] = useState<Tab>("files");
   const [files, setFiles] = useState<File[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (tab === "files") {
@@ -64,24 +68,30 @@ export default function RecycleBinPage() {
       .catch(() => setFolders([]));
   }
 
-  async function handleRestoreFile(fileId: string) {
-    await recycleBinService.restoreFile(fileId);
-    reloadFiles();
-  }
-
-  async function handlePermanentDeleteFile(fileId: string) {
-    await recycleBinService.permanentDeleteFile(fileId);
-    reloadFiles();
-  }
-
-  async function handleRestoreFolder(folderId: string) {
-    await recycleBinService.restoreFolder(folderId);
-    reloadFolders();
-  }
-
-  async function handlePermanentDeleteFolder(folderId: string) {
-    await recycleBinService.permanentDeleteFolder(folderId);
-    reloadFolders();
+  async function handleItem(item: File | Folder, permanent: boolean) {
+    if (permanent && !window.confirm(`Permanently delete “${item.name}” and all its stored versions?`)) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const isFile = "size" in item;
+    try {
+      if (permanent) {
+        const result = isFile
+          ? await recycleBinService.permanentDeleteFile(item.id)
+          : await recycleBinService.permanentDeleteFolder(item.id);
+        if (result?.pending) setNotice("Object cleanup is queued for retry. Storage use will update after cleanup.");
+      } else if (isFile) {
+        await recycleBinService.restoreFile(item.id);
+      } else {
+        await recycleBinService.restoreFolder(item.id);
+      }
+      if (isFile) reloadFiles();
+      else reloadFolders();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const displayItems = tab === "files" ? files : folders;
@@ -111,6 +121,8 @@ export default function RecycleBinPage() {
       </div>
 
       <div className={styles.content}>
+        {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
         {displayItems.length === 0 ? (
           <div className={styles.empty}>
             <div className={styles.emptyIcon}>&#128466;</div>
@@ -128,8 +140,6 @@ export default function RecycleBinPage() {
 
             {displayItems.map((item) => {
               const isFile = "size" in item;
-              const f = item as File;
-              const folder = item as Folder;
 
               return (
                 <div key={item.id} className={styles.gridRow}>
@@ -148,14 +158,16 @@ export default function RecycleBinPage() {
                   <span className={styles.rowActions}>
                     <button
                       className={`${styles.actionBtn} ${styles.restoreBtn}`}
-                      onClick={() => isFile ? handleRestoreFile(f.id) : handleRestoreFolder(folder.id)}
+                      disabled={busy}
+                      onClick={() => void handleItem(item, false)}
                       title="Restore"
                     >
                       <SvgIcon path={ICON_PATHS.restore} />
                     </button>
                     <button
                       className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                      onClick={() => isFile ? handlePermanentDeleteFile(f.id) : handlePermanentDeleteFolder(folder.id)}
+                      disabled={busy}
+                      onClick={() => void handleItem(item, true)}
                       title="Delete permanently"
                     >
                       <SvgIcon path={ICON_PATHS.delete} />

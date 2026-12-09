@@ -1,8 +1,11 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../store/useAuth";
 import { userService } from "../services/user";
 import { getAccessToken } from "../services/api";
+import StorageUsage from "../components/StorageUsage";
+import { driveService } from "../services/drive";
+import type { StorageUsage as Usage } from "../types";
 import styles from "./ProfilePage.module.css";
 
 const GENDER_OPTIONS = [
@@ -18,24 +21,39 @@ export default function ProfilePage() {
   const [gender, setGender] = useState(user?.gender ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [usage, setUsage] = useState<Usage>();
+  const [usageError, setUsageError] = useState(false);
   const [success, setSuccess] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarRev, setAvatarRev] = useState(() => Date.now());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    let active = true;
+    driveService.storage().then(
+      value => { if (active) setUsage(value); },
+      () => { if (active) setUsageError(true); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    };
+  }, [avatarPreview]);
+
   const currentAvatarSrc = avatarPreview
     || (user?.avatar_url
       ? `${user.avatar_url}?token=${encodeURIComponent(getAccessToken() || "")}&_=${encodeURIComponent(user.updated_at || "")}&r=${avatarRev}`
       : "");
 
-  function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  function handleAvatarChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
     if (!file) return;
     setAvatarFile(file);
-    const reader = new FileReader();
-    reader.onload = () => setAvatarPreview(reader.result as string);
-    reader.readAsDataURL(file);
+    setAvatarPreview(URL.createObjectURL(file));
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -98,6 +116,7 @@ export default function ProfilePage() {
         </div>
         <div className={styles.headerActions}>
           <Link to={user?.is_admin ? "/admin" : `/${user?.user_hash}`} className={styles.linkBtn}>Back</Link>
+          <Link to="/security" className={styles.linkBtn}>Account security</Link>
           <button className={styles.signOutBtn} onClick={logout}>Sign Out</button>
         </div>
       </header>
@@ -191,6 +210,12 @@ export default function ProfilePage() {
             {success && <p className={styles.success}>Profile updated</p>}
           </form>
         </div>
+        <section className={styles.section} aria-labelledby="storage-heading">
+          <h2 id="storage-heading" className={styles.sectionTitle}>Storage</h2>
+          {usage && <StorageUsage usage={usage} />}
+          {!usage && !usageError && <p role="status">Loading storage…</p>}
+          {usageError && <p className={styles.error} role="alert">Could not load storage usage.</p>}
+        </section>
       </div>
     </div>
   );

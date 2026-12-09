@@ -30,22 +30,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const refresh = sessionStorage.getItem("refresh_token");
     if (!token || !refresh) return;
     setAuthTokens(token, refresh);
-    authService
-      .getMe()
-      .then((u) => setUser(u))
-      .catch(() => {
-        clearAuthTokens();
-        sessionStorage.removeItem("access_token");
-        sessionStorage.removeItem("refresh_token");
-      })
-      .finally(() => setIsLoading(false));
+    let active = true;
+    authService.getMe().then(
+      current => { if (active) setUser(current); },
+      () => { if (active) clearAuthTokens(); },
+    ).finally(() => { if (active) setIsLoading(false); });
+    return () => { active = false; };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {
     const response = await authService.login(email, password);
     setAuthTokens(response.access_token, response.refresh_token);
-    sessionStorage.setItem("access_token", response.access_token);
-    sessionStorage.setItem("refresh_token", response.refresh_token);
     const me = await authService.getMe();
     setUser(me);
   }, []);
@@ -56,18 +51,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     try {
-      const refresh = sessionStorage.getItem("refresh_token");
-      if (refresh) {
-        await authService.logout(refresh);
+      if (sessionStorage.getItem("refresh_token")) {
+        await authService.logout();
       }
     } catch {
       // Ignore logout errors
     }
-    setUser(null);
-    clearAuthTokens();
-    sessionStorage.removeItem("access_token");
-    sessionStorage.removeItem("refresh_token");
-  }, []);
+    handleUnauthorized();
+  }, [handleUnauthorized]);
 
   const updateUser = useCallback((updated: User) => {
     setUser(updated);
@@ -83,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         register,
         logout,
         updateUser,
+        endSession: handleUnauthorized,
       }}
     >
       {children}

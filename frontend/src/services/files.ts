@@ -1,5 +1,6 @@
 import { api, getDownloadUrl, uploadFileWithProgress } from "./api";
-import type { File as AppFile, PaginatedResponse } from "../types";
+import { pageQuery } from "./drive";
+import type { File as AppFile, FileVersion, Page, PaginatedResponse } from "../types";
 
 export const fileService = {
   list: (params?: { folder_id?: string; offset?: number; limit?: number; sort?: string; order?: string }) => {
@@ -14,21 +15,17 @@ export const fileService = {
   },
 
   upload: (file: File, parentFolderId?: string) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    if (parentFolderId) formData.append("parent_folder_id", parentFolderId);
-    return api.upload<AppFile>("/files", formData);
+    return fileService.uploadWithProgress(file, parentFolderId ?? null).promise;
   },
 
   uploadWithProgress: (
     file: File,
     parentFolderId: string | null,
-    onProgress: (loaded: number, total: number) => void
+    onProgress?: (loaded: number, total: number) => void
   ) => {
-    const formData = new FormData();
-    formData.append("file", file);
-    if (parentFolderId) formData.append("parent_folder_id", parentFolderId);
-    return uploadFileWithProgress<AppFile>("/files", formData, onProgress);
+    const query = new URLSearchParams({ name: file.name });
+    if (parentFolderId) query.set("parent_folder_id", parentFolderId);
+    return uploadFileWithProgress<AppFile>(`/files?${query}`, file, onProgress);
   },
 
   get: (fileId: string) => api.get<AppFile>(`/files/${fileId}`),
@@ -39,6 +36,18 @@ export const fileService = {
 
   update: (fileId: string, data: { name?: string; parent_folder_id?: string | null }) =>
     api.patch<AppFile>(`/files/${fileId}`, data),
+
+  versions: (fileId: string, offset: number, limit: number) =>
+    api.get<Page<FileVersion>>(`/files/${fileId}/versions?${pageQuery(offset, limit)}`),
+
+  uploadVersion: (fileId: string, file: File, onProgress: (loaded: number, total: number) => void) =>
+    uploadFileWithProgress<FileVersion>(`/files/${fileId}/versions`, file, onProgress),
+
+  downloadVersionUrl: (fileId: string, number: number) =>
+    getDownloadUrl(`/files/${fileId}/versions/${number}/download`),
+
+  restoreVersion: (fileId: string, number: number) =>
+    api.post<FileVersion>(`/files/${fileId}/versions/${number}/restore`),
 
   delete: (fileId: string) => api.del<void>(`/files/${fileId}`),
 };

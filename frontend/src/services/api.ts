@@ -1,19 +1,31 @@
-import type { ErrorResponse } from "../types";
+import type { AuthTokenResponse, ErrorResponse } from "../types";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8080/api/v1";
 
 let accessToken: string | null = null;
 let refreshToken: string | null = null;
 let onUnauthorized: (() => void) | null = null;
+let sessionVersion = 0;
+let refreshInFlight: { version: number; result: Promise<boolean> } | null = null;
 
 export function setAuthTokens(access: string, refresh: string) {
+  sessionVersion++;
+  storeTokens(access, refresh);
+}
+
+function storeTokens(access: string, refresh: string) {
   accessToken = access;
   refreshToken = refresh;
+  sessionStorage.setItem("access_token", access);
+  sessionStorage.setItem("refresh_token", refresh);
 }
 
 export function clearAuthTokens() {
+  sessionVersion++;
   accessToken = null;
   refreshToken = null;
+  sessionStorage.removeItem("access_token");
+  sessionStorage.removeItem("refresh_token");
 }
 
 export function getAccessToken(): string | null {
@@ -24,24 +36,38 @@ export function setOnUnauthorized(handler: () => void) {
   onUnauthorized = handler;
 }
 
-export async function refreshAccessToken(): Promise<boolean> {
-  if (!refreshToken) return false;
-
-  try {
-    const response = await fetch(`${BASE_URL}/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-
-    if (!response.ok) return false;
-
-    const data = await response.json();
-    setAuthTokens(data.access_token, data.refresh_token);
+function refreshAccessToken(): Promise<boolean> {
+  const token = refreshToken;
+  const version = sessionVersion;
+  if (!token) return Promise.resolve(false);
+  if (refreshInFlight?.version === version) return refreshInFlight.result;
+  const result = fetch(`${BASE_URL}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: token }),
+  }).then(async response => {
+    if (sessionVersion !== version) return false;
+    if (response.status === 400 || response.status === 401) {
+      clearAuthTokens();
+      onUnauthorized?.();
+      return false;
+    }
+    if (!response.ok) throw new Error("Could not refresh your session. Please try again.");
+    const data: AuthTokenResponse = await response.json();
+    if (sessionVersion !== version) return false;
+    storeTokens(data.access_token, data.refresh_token);
     return true;
-  } catch {
-    return false;
-  }
+  }).finally(() => {
+    if (refreshInFlight?.version === version) refreshInFlight = null;
+  });
+  refreshInFlight = { version, result };
+  return result;
+}
+
+async function retryAuthorization(version: number, sentRefresh: string | null) {
+  if (version !== sessionVersion || !sentRefresh || !refreshToken) return false;
+  if (sentRefresh === refreshToken && !await refreshAccessToken()) return false;
+  return version === sessionVersion;
 }
 
 async function request<T>(
@@ -75,17 +101,14 @@ async function request<T>(
     fetchOptions.body = body as BodyInit;
   }
 
+  const sentVersion = sessionVersion;
+  const sentRefresh = refreshToken;
   let response = await fetch(url, fetchOptions);
 
   if (response.status === 401 && !options?.skipAuth && refreshToken) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    if (await retryAuthorization(sentVersion, sentRefresh)) {
       headers["Authorization"] = `Bearer ${accessToken}`;
       response = await fetch(url, fetchOptions);
-    } else {
-      clearAuthTokens();
-      onUnauthorized?.();
-      throw new Error("Session expired");
     }
   }
 
@@ -137,16 +160,18 @@ export interface UploadHandle<T> {
 // progress. Fetch does not expose upload progress.
 export function uploadFileWithProgress<T>(
   path: string,
-  formData: FormData,
+  file: Blob,
   onProgress?: (loaded: number, total: number) => void
 ): UploadHandle<T> {
   let xhr: XMLHttpRequest | null = null;
+  let canceled = false;
 
   const perform = (token: string | null): Promise<UploadResult<T>> =>
     new Promise((resolve) => {
       const request = new XMLHttpRequest();
       xhr = request;
       request.open("POST", apiUrl(path));
+      request.setRequestHeader("Content-Type", "application/octet-stream");
       if (token) {
         request.setRequestHeader("Authorization", `Bearer ${token}`);
       }
@@ -193,21 +218,17 @@ export function uploadFileWithProgress<T>(
         });
       };
 
-      request.send(formData);
+      request.send(file);
     });
 
   const promise = (async () => {
+    const sentVersion = sessionVersion;
+    const sentRefresh = refreshToken;
     let result = await perform(accessToken);
-
-    if (!result.ok && result.status === 401 && refreshToken) {
-      if (await refreshAccessToken()) {
-        result = await perform(accessToken);
-      } else {
-        clearAuthTokens();
-        onUnauthorized?.();
-      }
+    if (!canceled && result.status === 401 && await retryAuthorization(sentVersion, sentRefresh) && !canceled) {
+      result = await perform(accessToken);
     }
-
+    if (canceled) throw { error: { code: "CANCELED", message: "Upload canceled" } };
     if (!result.ok) {
       throw result.error;
     }
@@ -216,11 +237,16 @@ export function uploadFileWithProgress<T>(
 
   return {
     promise,
-    abort: () => xhr?.abort(),
+    abort: () => {
+      canceled = true;
+      xhr?.abort();
+    },
   };
 }
 
 export const api = {
+  publicGet: <T>(path: string) => request<T>("GET", path, undefined, { skipAuth: true }),
+  publicPost: <T>(path: string, body: unknown) => request<T>("POST", path, body, { skipAuth: true }),
   get: <T>(path: string) => request<T>("GET", path),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
   patch: <T>(path: string, body?: unknown) => request<T>("PATCH", path, body),

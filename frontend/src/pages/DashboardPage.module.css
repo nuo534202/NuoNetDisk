@@ -98,6 +98,7 @@
 
 .toolbarRight {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-xs);
   margin-left: auto;
@@ -818,4 +819,49 @@
 
 .deleteBtn:hover {
   background: #dc2626;
+}
+
+.gridRow:focus-within .rowActions {
+  opacity: 1;
+}
+
+.actionError,
+.recentFiles {
+  margin: var(--space-md) var(--space-lg);
+}
+
+.actionError {
+  color: #b91c1c;
+}
+
+.recentFiles h2 {
+  font-size: 0.85rem;
+  margin-bottom: var(--space-xs);
+}
+
+.recentFiles ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  list-style: none;
+}
+
+.recentFiles a {
+  background: var(--surface-soft);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  display: block;
+  font-size: 0.85rem;
+  max-width: 16rem;
+  overflow: hidden;
+  padding: var(--space-xs) var(--space-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: none) {
+  .rowActions {
+    opacity: 1;
+  }
 }

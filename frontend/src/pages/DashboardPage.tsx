@@ -1,8 +1,11 @@
 import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../store/useAuth";
 import { fileService } from "../services/files";
 import { folderService } from "../services/folders";
+import { driveService } from "../services/drive";
+import { shortcutPath } from "../utils/drivePath";
+import { errorMessage } from "../utils/errorMessage";
 import { batchService } from "../services/batch";
 import { shareService } from "../services/shares";
 import { getAccessToken } from "../services/api";
@@ -14,6 +17,7 @@ import { ICON_PATHS } from "../components/iconPaths";
 import { formatDate, formatSize, getExtension, getFileType } from "../utils/fileTypes";
 import type {
   BatchItemType,
+  DriveShortcut,
   File as AppFile,
   Folder,
   SearchResultItem,
@@ -42,21 +46,17 @@ function getFileLocation(file: AppFile, crumbs: BreadcrumbItem[]): string {
   return path || "Root";
 }
 
-function errorMessage(err: unknown): string {
-  if (err && typeof err === "object" && "error" in err) {
-    const body = err as { error?: { message?: string } };
-    if (body.error?.message) return body.error.message;
-  }
-  if (err instanceof Error) return err.message;
-  return "Something went wrong. Please try again.";
-}
-
 export default function DashboardPage() {
   const { user, logout } = useAuth();
   const params = useParams();
   const folderPath = params["*"] || "";
   const pathSegments = folderPath ? folderPath.split("/").filter(Boolean) : [];
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const shortcutPreview = searchParams.get("preview");
+  const [recent, setRecent] = useState<DriveShortcut[]>([]);
+  const [favoritePending, setFavoritePending] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
@@ -105,7 +105,20 @@ export default function DashboardPage() {
   const pendingNavRef = useRef<{ id: string; name: string } | null>(null);
   const currentFolderNameRef = useRef("");
 
+  useEffect(() => {
+    if (!shortcutPreview) return;
+    let active = true;
+    fileService.get(shortcutPreview).then(
+      file => { if (active) setPreviewFile(file); },
+      error => { if (active) setActionError(errorMessage(error)); },
+    );
+    return () => { active = false; };
+  }, [shortcutPreview]);
+
   const reload = useCallback((fid: string | null) => {
+    if (!fid) {
+      driveService.recent(0, 4).then(result => setRecent(result.items)).catch(() => setRecent([]));
+    }
     Promise.all([
       fileService.list({ folder_id: fid || undefined, limit: 100 }),
       folderService.list(fid || undefined),
@@ -222,6 +235,54 @@ export default function DashboardPage() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, [searchOpen]);
 
+  function closePreview() {
+    setPreviewFile(null);
+    if (shortcutPreview) {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete("preview");
+      setSearchParams(nextParams, { replace: true });
+    }
+    if (!currentFolderId) {
+      driveService.recent(0, 4).then(result => setRecent(result.items)).catch(() => {});
+    }
+  }
+
+  async function openPreview(file: AppFile) {
+    try {
+      setPreviewFile(await fileService.get(file.id));
+    } catch (error) {
+      setActionError(errorMessage(error));
+    }
+  }
+
+  async function toggleFavorite(kind: BatchItemType, item: AppFile | Folder) {
+    setFavoritePending(selectionKey(kind, item.id));
+    setActionError("");
+    try {
+      await driveService.setFavorite(kind, item.id, !item.is_favorite);
+      const update = <T extends AppFile | Folder>(items: T[]): T[] =>
+        items.map(entry => entry.id === item.id ? { ...entry, is_favorite: !item.is_favorite } : entry);
+      if (kind === "file") setFiles(update);
+      else setFolders(update);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setFavoritePending(null);
+    }
+  }
+
+  function favoriteButton(kind: BatchItemType, item: AppFile | Folder) {
+    const label = item.is_favorite ? "Remove favorite" : "Add favorite";
+    return (
+      <button type="button" className={styles.actionBtn} title={label}
+        disabled={favoritePending !== null} aria-pressed={item.is_favorite}
+        aria-label={`Favorite ${item.name}`}
+        onClick={event => { event.stopPropagation(); void toggleFavorite(kind, item); }}>
+        <span aria-hidden="true">{item.is_favorite ? "★" : "☆"}</span>
+      </button>
+    );
+  }
+
   function navigateToFolder(fid: string | null, fname?: string) {
     const hash = user?.user_hash;
     if (!hash) return;
@@ -273,7 +334,13 @@ export default function DashboardPage() {
     e.target.value = "";
   }
 
-  function handleDownload(fileId: string) {
+  async function handleDownload(fileId: string) {
+    try {
+      await fileService.get(fileId);
+    } catch (error) {
+      setActionError(errorMessage(error));
+      return;
+    }
     const url = fileService.downloadUrl(fileId);
     const a = document.createElement("a");
     a.href = url;
@@ -716,11 +783,25 @@ export default function DashboardPage() {
           onChange={handleUpload}
         />
         <div className={styles.toolbarRight}>
+          <Link to="/favorites" className={styles.recycleBinBtn}>Favorites</Link>
+          <Link to="/recent" className={styles.recycleBinBtn}>Recent</Link>
+          <Link to="/activity" className={styles.recycleBinBtn}>Activity</Link>
           <a href="/shares" className={styles.recycleBinBtn}>Shares</a>
           <a href="/recycle-bin" className={styles.recycleBinBtn}>Recycle Bin</a>
         </div>
       </div>
 
+      {actionError && <p className={styles.actionError} role="alert">{actionError}</p>}
+      {!currentFolderId && recent.length > 0 && (
+        <section className={styles.recentFiles} aria-labelledby="recent-heading">
+          <h2 id="recent-heading">Recent files</h2>
+          <ul>
+            {recent.map(item => (
+              <li key={item.id}><Link to={shortcutPath(user?.user_hash ?? "", item)}>{item.name}</Link></li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className={styles.breadcrumb}>
         {breadcrumbs.map((item, i) => (
           <span key={item.id ?? "root"} style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
@@ -825,6 +906,7 @@ export default function DashboardPage() {
                     <span className={styles.rowSize}>-</span>
                     <span className={styles.rowDate}>{formatDate(f.created_at)}</span>
                     <span className={styles.rowActions}>
+                      {favoriteButton("folder", f)}
                       <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openShare("folder", f.id, f.name); }} title="Share">
                         <SvgIcon path={ICON_PATHS.share} />
                       </button>
@@ -842,7 +924,7 @@ export default function DashboardPage() {
                 ))}
 
                 {files.map((f) => (
-                  <div key={f.id} className={styles.gridRow} onClick={() => setPreviewFile(f)}>
+                  <div key={f.id} className={styles.gridRow} onClick={() => void openPreview(f)}>
                     <span className={styles.selectCell} onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
@@ -859,6 +941,11 @@ export default function DashboardPage() {
                     <span className={styles.rowSize}>{formatSize(f.size)}</span>
                     <span className={styles.rowDate}>{formatDate(f.created_at)}</span>
                     <span className={styles.rowActions}>
+                      {favoriteButton("file", f)}
+                      <Link className={styles.actionBtn} to={`/file/${f.id}/versions`} aria-label={`Version history for ${f.name}`}
+                        title="Version history" onClick={event => event.stopPropagation()}>
+                        <SvgIcon path={ICON_PATHS.restore} />
+                      </Link>
                       <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); setDetailsFile(f); }} title="Details">
                         <SvgIcon path={ICON_PATHS.details} />
                       </button>
@@ -1080,7 +1167,7 @@ export default function DashboardPage() {
       )}
 
       {previewFile && (
-        <div className={styles.dialog} onClick={() => setPreviewFile(null)}>
+        <div className={styles.dialog} onClick={closePreview}>
           <div className={styles.previewCard} onClick={(e) => e.stopPropagation()}>
             <div className={styles.previewHeader}>
               <div className={styles.previewInfo}>
@@ -1089,7 +1176,7 @@ export default function DashboardPage() {
               </div>
               <button
                 className={styles.actionBtn}
-                onClick={(e) => { e.stopPropagation(); handleDownload(previewFile.id); }}
+                onClick={(e) => { e.stopPropagation(); void handleDownload(previewFile.id); }}
                 title="Download"
               >
                 <SvgIcon path={ICON_PATHS.download} />
@@ -1134,7 +1221,7 @@ export default function DashboardPage() {
               <button
                 type="button"
                 className={styles.dialogConfirm}
-                onClick={() => setPreviewFile(null)}
+                onClick={closePreview}
               >
                 Close
               </button>

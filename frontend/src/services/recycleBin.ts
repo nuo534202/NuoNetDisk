@@ -22,7 +22,7 @@ export const recycleBinService = {
 
   restoreFolder: (folderId: string) => api.post<Folder>(`/recycle-bin/restore/folder/${folderId}`),
 
-  permanentDeleteFile: (fileId: string) => api.del<void>(`/recycle-bin/file/${fileId}`),
+  permanentDeleteFile: (fileId: string) => api.del<{ pending: boolean } | undefined>(`/recycle-bin/file/${fileId}?confirm=true`),
 
-  permanentDeleteFolder: (folderId: string) => api.del<void>(`/recycle-bin/folder/${folderId}`),
+  permanentDeleteFolder: (folderId: string) => api.del<{ pending: boolean } | undefined>(`/recycle-bin/folder/${folderId}?confirm=true`),
 };

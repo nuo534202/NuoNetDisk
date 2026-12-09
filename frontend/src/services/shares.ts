@@ -34,11 +34,11 @@ export const shareService = {
     if (access) params.set("access", access);
     if (folderId) params.set("folder_id", folderId);
     const qs = params.toString();
-    return api.get<SharedResourceResponse>(`${tokenPath(token)}${qs ? `?${qs}` : ""}`);
+    return api.publicGet<SharedResourceResponse>(`${tokenPath(token)}${qs ? `?${qs}` : ""}`);
   },
 
   unlock: (token: string, password: string) =>
-    api.post<UnlockShareResponse>(`${tokenPath(token)}/unlock`, { password }),
+    api.publicPost<UnlockShareResponse>(`${tokenPath(token)}/unlock`, { password }),
 
   fileDownloadUrl: (token: string, fileId: string, access?: string | null) =>
     withAccess(apiUrl(`${tokenPath(token)}/files/${fileId}/download`), access),

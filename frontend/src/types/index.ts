@@ -13,6 +13,7 @@ export interface User {
 }
 
 export interface File {
+  is_favorite: boolean;
   id: string;
   user_id: string;
   name: string;
@@ -34,6 +35,7 @@ export interface AncestorFolder {
 }
 
 export interface Folder {
+  is_favorite: boolean;
   id: string;
   user_id: string;
   name: string;
@@ -208,4 +210,55 @@ export interface AdminUser {
   is_super_admin: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface StorageUsage {
+  used_bytes: number;
+  active_bytes: number;
+  history_bytes: number;
+  trash_bytes: number;
+  pending_bytes: number;
+  quota_bytes: number | null;
+}
+
+export interface FileVersion {
+  number: number;
+  size: number;
+  mime_type: string;
+  sha256_hash: string;
+  created_at: string;
+  is_current: boolean;
+}
+
+export interface DriveShortcut {
+  id: string;
+  resource_type: BatchItemType;
+  name: string;
+  location: string;
+  recorded_at: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  action: string;
+  resource_type: BatchItemType | "selection";
+  resource_id?: string;
+  resource_name?: string;
+  owner_email?: string;
+  via_share: boolean;
+  recorded_at: string;
+}
+
+export interface LoginSession {
+  id: string;
+  device: string;
+  created_at: string;
+  last_refreshed_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
+export interface Page<T> {
+  items: T[];
+  has_more: boolean;
 }

@@ -7,6 +7,7 @@ export interface AuthState {
   isAuthenticated: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
+  endSession: () => void;
   logout: () => Promise<void>;
   updateUser: (user: User) => void;
 }

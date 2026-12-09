@@ -6,6 +6,11 @@ import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import DashboardPage from "./pages/DashboardPage";
 import ProfilePage from "./pages/ProfilePage";
+import ActivityPage from "./pages/ActivityPage";
+import AdminStoragePage from "./pages/AdminStoragePage";
+import DriveShortcutsPage from "./pages/DriveShortcutsPage";
+import FileVersionsPage from "./pages/FileVersionsPage";
+import SecurityPage from "./pages/SecurityPage";
 import RecycleBinPage from "./pages/RecycleBinPage";
 import SharesPage from "./pages/SharesPage";
 import SharedPage from "./pages/SharedPage";
@@ -16,9 +21,8 @@ import NotFoundPage from "./pages/NotFoundPage";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
-function ProtectedRoute({ children }: { children: ReactNode }) {
+function ProtectedRoute({ children, accountPage }: { children: ReactNode; accountPage?: boolean }) {
   const { isAuthenticated, isLoading, user } = useAuth();
-  const location = window.location.pathname;
 
   if (isLoading) {
     return <div>Loading...</div>;
@@ -28,7 +32,7 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
     return <Navigate to="/login" replace />;
   }
 
-  if (user?.is_admin && location !== "/profile") {
+  if (user?.is_admin && !accountPage) {
     return <Navigate to="/admin" replace />;
   }
 
@@ -102,6 +106,13 @@ function OldFolderRedirect() {
 function AppRoutes() {
   return (
     <Routes>
+      <Route path="/favorites" element={<ProtectedRoute><DriveShortcutsPage key="favorites" recent={false} /></ProtectedRoute>} />
+      <Route path="/recent" element={<ProtectedRoute><DriveShortcutsPage key="recent" recent /></ProtectedRoute>} />
+      <Route path="/activity" element={<ProtectedRoute><ActivityPage /></ProtectedRoute>} />
+      <Route path="/admin/activity" element={<AdminRoute><ActivityPage admin /></AdminRoute>} />
+      <Route path="/admin/users/:userId/storage" element={<AdminRoute><AdminStoragePage /></AdminRoute>} />
+      <Route path="/file/:fileId/versions" element={<ProtectedRoute><FileVersionsPage /></ProtectedRoute>} />
+      <Route path="/security" element={<ProtectedRoute accountPage><SecurityPage /></ProtectedRoute>} />
       <Route
         path="/login"
         element={
@@ -161,7 +172,7 @@ function AppRoutes() {
       <Route
         path="/profile"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute accountPage>
             <ProfilePage />
           </ProtectedRoute>
         }
