@@ -68,7 +68,7 @@ services:
       S3_SECRET_KEY: "nuonetdisk_dev"
       S3_BUCKET: "nuonetdisk"
       S3_USE_SSL: "false"
-      JWT_SECRET: "${JWT_SECRET:-change-me-in-production}"
+      JWT_SECRET: "${JWT_SECRET:-change-me-in-production-please-use-32-chars}"
       JWT_ACCESS_EXPIRY: "15m"
       JWT_REFRESH_EXPIRY: "720h"
       MAX_UPLOAD_SIZE: "104857600"

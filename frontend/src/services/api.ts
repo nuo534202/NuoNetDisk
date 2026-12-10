@@ -109,7 +109,17 @@ async function request<T>(
 
   const sentVersion = sessionVersion;
   const sentRefresh = refreshToken;
-  let response = await fetch(url, fetchOptions);
+  let response: Response;
+  try {
+    response = await fetch(url, fetchOptions);
+  } catch {
+    throw {
+      error: {
+        code: "NETWORK_ERROR",
+        message: "Unable to reach the server. Please try again later.",
+      },
+    } satisfies ErrorResponse;
+  }
 
   if (response.status === 401 && !options?.skipAuth && refreshToken) {
     if (await retryAuthorization(sentVersion, sentRefresh)) {
@@ -123,10 +133,7 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    const errorBody: ErrorResponse = await response.json().catch(() => ({
-      error: { code: "UNKNOWN", message: "An unknown error occurred" },
-    }));
-    throw errorBody;
+    throw await responseError(response);
   }
 
   if (response.status === 204) {
@@ -134,6 +141,32 @@ async function request<T>(
   }
 
   return response.json();
+}
+
+async function responseError(response: Response): Promise<ErrorResponse> {
+  const body = await response.text().catch(() => "");
+  try {
+    if (body) {
+      const parsed = JSON.parse(body) as ErrorResponse;
+      if (parsed?.error?.message) return parsed;
+    }
+  } catch {
+    // Nginx and some proxies return HTML error pages. Continue to a useful
+    // status-specific message instead of exposing a generic parser failure.
+  }
+
+  const unavailable =
+    response.status === 502 ||
+    response.status === 503 ||
+    response.status === 504;
+  return {
+    error: {
+      code: unavailable ? "SERVICE_UNAVAILABLE" : "UNEXPECTED_RESPONSE",
+      message: unavailable
+        ? "The server is unavailable. Please try again later."
+        : `The server returned an unexpected response (${response.status}).`,
+    },
+  };
 }
 
 export function apiUrl(path: string): string {
