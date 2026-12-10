@@ -106,7 +106,8 @@ func RateLimit(cfg RateLimitConfig) gin.HandlerFunc {
 			ip = c.Request.RemoteAddr
 		}
 
-		isAuthRoute := strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/")
+		isAuthRoute := strings.HasPrefix(c.Request.URL.Path, "/api/v1/auth/") ||
+			strings.HasPrefix(c.Request.URL.Path, "/webdav")
 
 		if isAuthRoute {
 			if !authLimiter.Allow(ip) {

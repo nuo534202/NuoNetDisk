@@ -15,6 +15,10 @@ NuoNetDisk is a self-hosted cloud storage platform. Upload, organize, and share 
 - **File version history** — Upload a new version while keeping the file's ID, name, and location. Download or restore an earlier version from a dedicated history page.
 - **Activity log** — Track uploads, downloads, previews, moves, renames, recycle-bin actions, shares, archives, and version changes. Administrators see account-level activity without private file names.
 - **Account security** — Change your password, view active devices, sign out one device, or sign out everywhere.
+- **File requests** — Create public upload links with expiry, an optional password, use limits, and per-file size limits. Visitors upload directly into a chosen folder without an account.
+- **Media library** — Browse all images, videos, and audio in one place. Range requests let media players seek without re-downloading whole files.
+- **PWA and mobile experience** — Install NuoNetDisk on a phone, use larger touch targets, and load the cached app shell offline.
+- **WebDAV** — Mount your drive from a desktop client using non-admin email and password credentials. Files stream through the same authorization, quota, version, and recycle-bin rules.
 - **Recycle bin** — Deleted files and folders are soft-deleted with automatic expiration. Restore them before permanent deletion. Object-storage cleanup is queued and retried if RustFS is temporarily unavailable.
 - **Account management** — Register with email and password and update your display name, bio, gender, and avatar.
 - **JWT authentication** — Login state persists with rotating access and refresh tokens. Access tokens are bound to a revocable login session.
@@ -52,11 +56,11 @@ Open **http://localhost:3000** in your browser. The first startup may take a min
 
 ### What runs inside Docker
 
-| Service | Access | Purpose |
-|---|---|---|
+| Service                | Access                | Purpose                    |
+| ---------------------- | --------------------- | -------------------------- |
 | Frontend & Admin Panel | http://localhost:3000 | Web interface, Admin Panel |
-| Backend API | http://localhost:8080 | REST API |
-| RustFS Console | http://localhost:9001 | Object storage admin |
+| Backend API            | http://localhost:8080 | REST API                   |
+| RustFS Console         | http://localhost:9001 | Object storage admin       |
 
 ## Admin Panel
 
@@ -66,14 +70,15 @@ Access the admin panel at **http://localhost:3000** after signing in with an adm
 
 An admin account is automatically created on first startup and cannot be modified. Use these credentials to sign in:
 
-| Setting | Default (dev) | Note |
-|---|---|---|
-| Admin email | `admin@example.com` | Set via `ADMIN_EMAIL` in `.env` |
-| Admin password | `admin123` | Set via `ADMIN_PASSWORD` in `.env` |
+| Setting        | Default (dev)       | Note                               |
+| -------------- | ------------------- | ---------------------------------- |
+| Admin email    | `admin@example.com` | Set via `ADMIN_EMAIL` in `.env`    |
+| Admin password | `admin123`          | Set via `ADMIN_PASSWORD` in `.env` |
 
 After signing in at http://localhost:3000/login, click **Admin Panel** in the top navigation bar to access the dashboard.
 
 The admin panel provides:
+
 - **Project info** — Application name, version, uptime, Go runtime version.
 - **Service health** — Live status indicators for PostgreSQL, RustFS, and the backend server.
 - **System resources** — Goroutine count, memory allocation, GC cycles.
@@ -93,18 +98,34 @@ The admin panel provides:
 9. Star important files or folders and open **Favorites** for quick access. **Recent** shows the files you last uploaded, downloaded, previewed, or restored from version history.
 10. Choose **Version history** on a file to upload a new version, download an old version, or restore one.
 11. Open **Profile** to view storage usage, then **Account security** to change your password or manage devices.
+12. Open **Media** to browse every image, video, and audio file in your drive.
+13. Open **Requests** to create a public upload link, set its password, expiry, use limit, and maximum file size, then share it with a visitor.
+14. A visitor opens the `/r/<request-token>` link, enters the request password if required, and uploads a file into your chosen destination.
+15. Install the site as a PWA from your mobile browser's install prompt for a standalone app shell.
+
+## WebDAV
+
+Non-admin accounts can mount their entire drive at:
+
+```text
+http://localhost:3000/webdav/
+```
+
+Use your NuoNetDisk email and password as the WebDAV username and password. Supported operations include directory listing (`PROPFIND`), upload (`PUT`), folder creation (`MKCOL`), move/rename (`MOVE`), delete (`DELETE`), file download (`GET`), and single-file `COPY`. Folder `COPY` is intentionally not enabled; copy individual files instead.
+
+WebDAV sends Basic credentials on every request, so expose it only through HTTPS in production. Failed uploads release their quota reservation, overwrites create a new file version, and deletes enter the recycle bin rather than permanently removing objects.
 
 ## Default configuration
 
 Default credentials and ports are set in `.env.example`. Change these before any production use:
 
-| Setting | Default (dev) | Note |
-|---|---|---|
-| JWT secret | `change-me-in-production` | **Must change before production** |
-| PostgreSQL password | `nuonetdisk_dev` | Change for production |
-| RustFS secret key | `nuonetdisk_dev` | Change for production |
-| Max upload size | 100 MB | Configurable via `MAX_UPLOAD_SIZE` |
-| Recycle bin expiry | 30 days | Configurable via `RECYCLE_BIN_EXPIRY` |
+| Setting             | Default (dev)             | Note                                  |
+| ------------------- | ------------------------- | ------------------------------------- |
+| JWT secret          | `change-me-in-production` | **Must change before production**     |
+| PostgreSQL password | `nuonetdisk_dev`          | Change for production                 |
+| RustFS secret key   | `nuonetdisk_dev`          | Change for production                 |
+| Max upload size     | 100 MB                    | Configurable via `MAX_UPLOAD_SIZE`    |
+| Recycle bin expiry  | 30 days                   | Configurable via `RECYCLE_BIN_EXPIRY` |
 
 ## Security
 
@@ -122,6 +143,9 @@ Default credentials and ports are set in `.env.example`. Change these before any
 - Access tokens are bound to a database-backed login session. Revoking a device invalidates its access and refresh tokens.
 - Quota accounting includes current files, retained versions, recycle-bin contents, and objects queued for upload or deletion.
 - Permanent deletion removes metadata first, queues the stored objects, and retries cleanup until RustFS confirms removal.
+- File-request links are revocable, expirable, password-protectable, use-limited, and enforce a hard body size before reading the upload.
+- Public request passwords are sent in a header, not a URL, and request tokens are random 256-bit capability values.
+- WebDAV requires Basic authentication for a non-admin account and is scoped to that user's drive.
 - Nginx access logs omit query strings, so bearer tokens passed by download links are not recorded.
 
 ## Architecture overview

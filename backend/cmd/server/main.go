@@ -62,6 +62,7 @@ func main() {
 	activityRepo := repository.NewActivityRepository(dbPool)
 	favoritesRepo := repository.NewFavoritesRepository(dbPool)
 	recycleRepo := repository.NewRecycleBinRepository(dbPool)
+	uploadRequestRepo := repository.NewUploadRequestRepository(dbPool)
 	authService := service.NewAuthService(userRepo, refreshTokenRepo, jwtService, refreshSvc, cfg.JWTAccessExpiry, cfg.JWTRefreshExpiry, cfg.AdminEmail, cfg.AdminPassword)
 	if err := authService.SeedAdmin(context.Background()); err != nil {
 		log.Fatalf("failed to seed admin user: %v", err)
@@ -73,6 +74,12 @@ func main() {
 	searchService := service.NewSearchService(searchRepo, folderRepo)
 	archiveService := service.NewArchiveService(fileRepo, folderRepo, minioStorage)
 	recycleBinService := service.NewRecycleBinService(fileRepo, folderRepo, recycleRepo, storageRepo, minioStorage, cfg.RecycleBinExpiry)
+	uploadRequestService := service.NewUploadRequestService(
+		uploadRequestRepo, folderRepo, activityRepo, cfg.MaxUploadSize, cfg.MaxShareTTL,
+	)
+	webDAVService := service.NewWebDAVService(
+		fileService, folderService, fileRepo, folderRepo, minioStorage, cfg.MaxUploadSize,
+	)
 
 	adminService := service.NewAdminService(userRepo, fileRepo, folderRepo, shareRepo, minioStorage, storageRepo, dbPool, cfg.AdminEmail)
 
@@ -87,6 +94,9 @@ func main() {
 	storageHandler := handler.NewStorageHandler(storageRepo)
 	activityHandler := handler.NewActivityHandler(activityRepo, favoritesRepo, folderRepo)
 	adminHandler := handler.NewAdminHandler(adminService)
+	uploadRequestHandler := handler.NewUploadRequestHandler(uploadRequestService, fileService, activityRepo)
+	mediaHandler := handler.NewMediaHandler(fileService)
+	webDAVHandler := handler.NewWebDAVHandler(authService, webDAVService, cfg.MaxUploadSize)
 
 	r := gin.New()
 	middleware.Apply(r, jwtService, refreshTokenRepo, cfg.CORSAllowedOrigins, middleware.RateLimitConfig{
@@ -126,9 +136,16 @@ func main() {
 		{
 			nonAdmin.GET("/activity", activityHandler.List)
 			nonAdmin.GET("/recent", activityHandler.Recent)
+			nonAdmin.GET("/media", mediaHandler.List)
 			nonAdmin.GET("/favorites", activityHandler.Favorites)
 			nonAdmin.POST("/favorites/:resourceType/:resourceId", activityHandler.AddFavorite)
 			nonAdmin.DELETE("/favorites/:resourceType/:resourceId", activityHandler.RemoveFavorite)
+			uploadRequests := nonAdmin.Group("/requests")
+			{
+				uploadRequests.GET("", uploadRequestHandler.List)
+				uploadRequests.POST("", uploadRequestHandler.Create)
+				uploadRequests.DELETE("/:requestId", uploadRequestHandler.Revoke)
+			}
 			files := nonAdmin.Group("/files")
 			{
 				files.GET("", fileHandler.List)
@@ -191,6 +208,12 @@ func main() {
 			}
 		}
 
+		publicRequests := api.Group("/requests/token")
+		{
+			publicRequests.GET("/:token", uploadRequestHandler.Public)
+			publicRequests.POST("/:token", uploadRequestHandler.Upload)
+		}
+
 		admin := api.Group("/admin")
 		admin.Use(middleware.RequireAdmin())
 		{
@@ -203,6 +226,15 @@ func main() {
 			// Creating admin accounts is restricted to the super admin only.
 			admin.POST("/users/register", middleware.RequireSuperAdmin(cfg.AdminEmail), adminHandler.RegisterAdmin)
 		}
+	}
+
+	webDAVMethods := []string{
+		"OPTIONS", "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE",
+		"PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK",
+	}
+	for _, method := range webDAVMethods {
+		r.Handle(method, "/webdav", webDAVHandler.Handle)
+		r.Handle(method, "/webdav/*path", webDAVHandler.Handle)
 	}
 
 	cleanupSvc := service.NewCleanupService(recycleBinService, cfg.RecycleBinCleanupInterval)

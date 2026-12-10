@@ -79,7 +79,9 @@
   font-weight: 500;
   border-radius: var(--radius-md);
   color: var(--error);
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .logoutBtn:hover {
@@ -121,7 +123,9 @@
   background: var(--canvas);
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .searchBox:focus-within {
@@ -178,7 +182,10 @@
   background: var(--canvas);
   border: 1px solid var(--hairline);
   color: var(--ink);
-  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .toolbarBtn:hover {
@@ -284,7 +291,9 @@
   font-size: 0.9rem;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background 0.12s, box-shadow 0.12s;
+  transition:
+    background 0.12s,
+    box-shadow 0.12s;
   align-items: center;
 }
 
@@ -355,7 +364,9 @@
   padding: 0;
   border-radius: var(--radius-sm);
   color: var(--muted);
-  transition: color 0.15s, background 0.15s;
+  transition:
+    color 0.15s,
+    background 0.15s;
 }
 
 .actionBtn:hover,
@@ -863,5 +874,91 @@
 @media (hover: none) {
   .rowActions {
     opacity: 1;
+  }
+}
+
+@media (max-width: 720px) {
+  .container {
+    height: 100dvh;
+  }
+
+  .header {
+    min-height: auto;
+    padding: calc(env(safe-area-inset-top) + var(--space-xs)) var(--space-sm)
+      var(--space-xs);
+  }
+
+  .headerActions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .toolbar,
+  .breadcrumb,
+  .content,
+  .batchBar {
+    padding-right: var(--space-sm);
+    padding-left: var(--space-sm);
+  }
+
+  .toolbarBtn,
+  .recycleBinBtn,
+  .linkBtn,
+  .logoutBtn,
+  .batchBtn,
+  .dialogConfirm,
+  .actionBtn,
+  .downloadBtn {
+    min-height: 44px;
+  }
+
+  .actionBtn,
+  .downloadBtn {
+    width: 44px;
+  }
+
+  .searchWrap {
+    min-width: 100%;
+  }
+
+  .gridTable {
+    min-width: 100%;
+    grid-template-columns: auto auto 1fr auto auto;
+  }
+
+  .rowSize,
+  .rowDate,
+  .gridHeader span:nth-child(4),
+  .gridHeader span:nth-child(5) {
+    display: none;
+  }
+
+  .batchBar,
+  .batchActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .batchBtn {
+    width: 100%;
+  }
+
+  .dialog {
+    align-items: stretch;
+    padding: var(--space-sm);
+  }
+
+  .dialogCard,
+  .previewCard,
+  .detailsCard {
+    max-width: none;
+    max-height: calc(100dvh - 2 * var(--space-sm));
+    overflow: auto;
+  }
+
+  .previewIframe,
+  .previewMedia {
+    height: 55dvh;
+    max-height: 55dvh;
   }
 }

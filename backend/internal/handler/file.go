@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -101,7 +102,7 @@ func (h *FileHandler) open(c *gin.Context, preview bool) {
 	if !ok {
 		return
 	}
-	var reader io.ReadCloser
+	var reader io.ReadSeekCloser
 	var name, mimeType string
 	var size int64
 	var err error
@@ -123,7 +124,7 @@ func (h *FileHandler) open(c *gin.Context, preview bool) {
 	}
 }
 
-func streamFile(c *gin.Context, reader io.ReadCloser, name string, size int64, mimeType string, preview bool) bool {
+func streamFile(c *gin.Context, reader io.ReadSeekCloser, name string, size int64, mimeType string, preview bool) bool {
 	defer reader.Close()
 
 	disposition := "attachment"
@@ -136,20 +137,11 @@ func streamFile(c *gin.Context, reader io.ReadCloser, name string, size int64, m
 	}
 	c.Header("Cache-Control", "private, no-store")
 	c.Header("Content-Disposition", httputil.ContentDisposition(disposition, name))
-	c.Header("Content-Length", strconv.FormatInt(size, 10))
 	c.Header("Content-Type", mimeType)
-	c.Status(http.StatusOK)
-	n, err := io.Copy(c.Writer, reader)
-	if err == nil && n != size {
-		err = io.ErrUnexpectedEOF
-	}
-	if err != nil && !c.Writer.Written() {
-		c.Writer.Header().Del("Content-Length")
-		c.Writer.Header().Del("Content-Disposition")
-		c.Writer.Header().Del("Content-Type")
-		httputil.RespondServiceError(c, err)
-	}
-	return err == nil
+	// ServeContent provides conditional requests and byte ranges without
+	// buffering the object. Media players use ranges for seeking.
+	http.ServeContent(c.Writer, c.Request, name, time.Time{}, reader)
+	return true
 }
 
 func (h *FileHandler) Update(c *gin.Context) {

@@ -11,7 +11,7 @@ import (
 
 type FileStorage interface {
 	Upload(ctx context.Context, objectKey string, reader io.Reader, size int64, contentType string) error
-	Download(ctx context.Context, objectKey string) (io.ReadCloser, error)
+	Download(ctx context.Context, objectKey string) (io.ReadSeekCloser, error)
 	Stat(ctx context.Context, objectKey string) (size int64, contentType string, err error)
 	Delete(ctx context.Context, objectKey string) error
 	Copy(ctx context.Context, srcKey, dstKey string) error
@@ -66,7 +66,7 @@ func (s *MinioStorage) Upload(ctx context.Context, objectKey string, reader io.R
 	return nil
 }
 
-func (s *MinioStorage) Download(ctx context.Context, objectKey string) (io.ReadCloser, error) {
+func (s *MinioStorage) Download(ctx context.Context, objectKey string) (io.ReadSeekCloser, error) {
 	obj, err := s.client.GetObject(ctx, s.bucket, objectKey, minio.GetObjectOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to download object: %w", err)

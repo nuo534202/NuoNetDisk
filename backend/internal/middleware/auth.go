@@ -43,7 +43,9 @@ func (m *AuthMiddleware) RequireAuth() gin.HandlerFunc {
 		// Share token endpoints are capability URLs: the token itself authorises
 		// access, so they do not require a user JWT. Password-protected shares
 		// enforce an additional access token at the service layer.
-		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/shares/token/") {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/shares/token/") ||
+			strings.HasPrefix(c.Request.URL.Path, "/api/v1/requests/token/") ||
+			strings.HasPrefix(c.Request.URL.Path, "/webdav") {
 			c.Next()
 			return
 		}

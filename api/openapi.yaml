@@ -2,7 +2,7 @@ openapi: "3.0.3"
 info:
   title: NuoNetDisk API
   description: Self-hosted cloud storage API
-  version: "0.2.0"
+  version: "0.3.0"
   contact:
     name: NuoNetDisk Team
 
@@ -167,8 +167,8 @@ components:
         id: {type: string}
         action:
           type: string
-          enum: [upload, download, preview, move, rename, create, delete, restore, purge, share, revoke, archive, version_upload, version_download, version_restore]
-        resource_type: {type: string, enum: [file, folder, share, selection]}
+          enum: [upload, download, preview, move, rename, create, delete, restore, purge, share, revoke, archive, version_upload, version_download, version_restore, request_create, request_revoke, request_upload]
+        resource_type: {type: string, enum: [file, folder, share, selection, upload_request]}
         resource_id: {type: string, format: uuid}
         resource_name: {type: string}
         owner_email: {type: string, format: email}
@@ -227,6 +227,62 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DriveActivity"
+        has_more: {type: boolean}
+
+    UploadRequest:
+      type: object
+      required: [id, title, description, token, requires_password, use_count, max_file_size, is_revoked, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string, maxLength: 200}
+        description: {type: string, maxLength: 1000}
+        token: {type: string}
+        destination_folder_id: {type: string, format: uuid, nullable: true}
+        requires_password: {type: boolean}
+        expires_at: {type: string, format: date-time, nullable: true}
+        max_uses: {type: integer, minimum: 1, nullable: true}
+        use_count: {type: integer, minimum: 0}
+        remaining_uses: {type: integer, minimum: 0, nullable: true}
+        max_file_size: {type: integer, format: int64, minimum: 1}
+        is_revoked: {type: boolean}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+
+    UploadRequestPage:
+      type: object
+      required: [items, total, offset, limit, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UploadRequest"
+        total: {type: integer, minimum: 0}
+        offset: {type: integer, minimum: 0}
+        limit: {type: integer, minimum: 1, maximum: 100}
+        has_more: {type: boolean}
+
+    UploadRequestPublic:
+      type: object
+      required: [title, description, requires_password, max_file_size]
+      properties:
+        title: {type: string}
+        description: {type: string}
+        requires_password: {type: boolean}
+        expires_at: {type: string, format: date-time, nullable: true}
+        remaining_uses: {type: integer, minimum: 0, nullable: true}
+        max_file_size: {type: integer, format: int64, minimum: 1}
+
+    MediaFilePage:
+      type: object
+      required: [items, total, offset, limit, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/File"
+        total: {type: integer, minimum: 0}
+        offset: {type: integer, minimum: 0}
+        limit: {type: integer, minimum: 1, maximum: 100}
         has_more: {type: boolean}
 
     ErrorResponse:
@@ -2987,3 +3043,165 @@ paths:
           $ref: "#/components/responses/InvalidInput"
         "404":
           $ref: "#/components/responses/ResourceNotFound"
+
+  /media:
+    get:
+      tags: [Files]
+      summary: List media files across all folders
+      operationId: listMediaFiles
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: type
+          in: query
+          schema: {type: string, enum: [image, video, audio]}
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Media files
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MediaFilePage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+
+  /requests:
+    get:
+      tags: [Requests]
+      summary: List file upload requests
+      operationId: listUploadRequests
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Upload requests
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UploadRequestPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Requests]
+      summary: Create a public file upload request
+      operationId: createUploadRequest
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: {type: string, minLength: 1, maxLength: 200}
+                description: {type: string, maxLength: 1000}
+                password: {type: string, format: password, maxLength: 72}
+                destination_folder_id: {type: string, format: uuid, nullable: true}
+                expires_at: {type: string, format: date-time}
+                max_uses: {type: integer, minimum: 1, nullable: true}
+                max_file_size: {type: integer, format: int64, minimum: 1}
+      responses:
+        "201":
+          description: Created upload request
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UploadRequest"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /requests/{requestId}:
+    delete:
+      tags: [Requests]
+      summary: Revoke a file upload request
+      operationId: revokeUploadRequest
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Upload request revoked
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /requests/token/{token}:
+    get:
+      tags: [Requests]
+      summary: View a public upload request
+      description: The token is a capability and authorizes this endpoint.
+      operationId: getPublicUploadRequest
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200":
+          description: Public upload request
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/UploadRequestPublic"}
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Requests]
+      summary: Upload a file to a public request
+      description: Requires a known Content-Length. Password-protected requests use the X-Request-Password header.
+      operationId: uploadToPublicRequest
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: {type: string}
+        - $ref: "#/components/parameters/UploadName"
+        - name: X-Request-Password
+          in: header
+          required: false
+          schema: {type: string, format: password}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: Uploaded file
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/File"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/QuotaExceeded"
+        "411":
+          $ref: "#/components/responses/LengthRequired"
+        "413":
+          $ref: "#/components/responses/UploadTooLarge"

@@ -1,0 +1,103 @@
+.page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: calc(env(safe-area-inset-top) + var(--space-lg)) var(--space-md)
+    calc(env(safe-area-inset-bottom) + var(--space-lg));
+  background: var(--surface-soft);
+}
+
+.card {
+  display: grid;
+  gap: var(--space-sm);
+  width: min(100%, 30rem);
+  padding: var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--canvas);
+  box-shadow: var(--shadow-md);
+}
+
+.badge {
+  justify-self: start;
+  padding: 0.25rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--brand-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.card h1 {
+  color: var(--ink);
+  font-size: 1.35rem;
+}
+.card p {
+  color: var(--body);
+}
+.meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.form,
+form {
+  display: grid;
+  gap: var(--space-sm);
+}
+label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+input {
+  min-height: 44px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+}
+
+.fileLabel {
+  display: block;
+}
+
+.fileLabel input {
+  width: 100%;
+  margin-top: 0.35rem;
+}
+.fileName {
+  color: var(--body);
+  font-size: 0.85rem;
+}
+button[type="submit"] {
+  min-height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+button[type="submit"]:disabled {
+  background: var(--primary-disabled);
+  color: var(--muted);
+}
+.progress {
+  width: 100%;
+  height: 8px;
+}
+.error {
+  color: var(--error);
+}
+.success {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-sm);
+  color: var(--success);
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .card {
+    padding: var(--space-md);
+    border-radius: var(--radius-lg);
+  }
+}

@@ -133,6 +133,23 @@ func (s *AuthService) Register(ctx context.Context, input AuthRegisterInput) (*m
 	return user, nil
 }
 
+func (s *AuthService) AuthenticateWebDAV(ctx context.Context, email, password string) (*model.User, error) {
+	user, err := s.userRepo.GetByEmail(ctx, strings.TrimSpace(strings.ToLower(email)))
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return nil, model.ErrUnauthenticated
+		}
+		return nil, err
+	}
+	if err := auth.VerifyPassword(user.PasswordHash, password); err != nil {
+		return nil, model.ErrUnauthenticated
+	}
+	if user.IsAdmin {
+		return nil, model.ErrForbidden
+	}
+	return user, nil
+}
+
 func (s *AuthService) Login(ctx context.Context, input AuthLoginInput) (*TokenPair, *model.User, error) {
 	email := strings.TrimSpace(strings.ToLower(input.Email))
 

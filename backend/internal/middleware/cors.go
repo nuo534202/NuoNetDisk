@@ -17,10 +17,12 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 		}
 
 		c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With")
+		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Requested-With, X-Request-Password")
 		c.Header("Access-Control-Max-Age", "86400")
 
-		if c.Request.Method == http.MethodOptions {
+		// WebDAV clients require the handler's OPTIONS response, including the
+		// DAV compliance header. Other browser preflight requests stop here.
+		if c.Request.Method == http.MethodOptions && !strings.HasPrefix(c.Request.URL.Path, "/webdav") {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}

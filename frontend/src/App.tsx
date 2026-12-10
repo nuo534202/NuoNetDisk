@@ -1,4 +1,11 @@
-import { BrowserRouter, Routes, Route, Navigate, useParams, useNavigate } from "react-router-dom";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  useParams,
+  useNavigate,
+} from "react-router-dom";
 import { AuthProvider } from "./store/AuthContext";
 import { useAuth } from "./store/useAuth";
 import { folderService } from "./services/folders";
@@ -11,6 +18,11 @@ import AdminStoragePage from "./pages/AdminStoragePage";
 import DriveShortcutsPage from "./pages/DriveShortcutsPage";
 import FileVersionsPage from "./pages/FileVersionsPage";
 import SecurityPage from "./pages/SecurityPage";
+import MediaLibraryPage from "./pages/MediaLibraryPage";
+import UploadRequestsPage from "./pages/UploadRequestsPage";
+import PublicRequestPage from "./pages/PublicRequestPage";
+import OfflinePage from "./pages/OfflinePage";
+import PWAInstallPrompt from "./components/PWAInstallPrompt";
 import RecycleBinPage from "./pages/RecycleBinPage";
 import SharesPage from "./pages/SharesPage";
 import SharedPage from "./pages/SharedPage";
@@ -21,7 +33,13 @@ import NotFoundPage from "./pages/NotFoundPage";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
-function ProtectedRoute({ children, accountPage }: { children: ReactNode; accountPage?: boolean }) {
+function ProtectedRoute({
+  children,
+  accountPage,
+}: {
+  children: ReactNode;
+  accountPage?: boolean;
+}) {
   const { isAuthenticated, isLoading, user } = useAuth();
 
   if (isLoading) {
@@ -93,7 +111,9 @@ function OldFolderRedirect() {
     folderService
       .get(folderId)
       .then((folder) => {
-        navigate(`/${user.user_hash}/${encodeURIComponent(folder.name)}`, { replace: true });
+        navigate(`/${user.user_hash}/${encodeURIComponent(folder.name)}`, {
+          replace: true,
+        });
       })
       .catch(() => {
         navigate(`/${user.user_hash}`, { replace: true });
@@ -106,13 +126,62 @@ function OldFolderRedirect() {
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/favorites" element={<ProtectedRoute><DriveShortcutsPage key="favorites" recent={false} /></ProtectedRoute>} />
-      <Route path="/recent" element={<ProtectedRoute><DriveShortcutsPage key="recent" recent /></ProtectedRoute>} />
-      <Route path="/activity" element={<ProtectedRoute><ActivityPage /></ProtectedRoute>} />
-      <Route path="/admin/activity" element={<AdminRoute><ActivityPage admin /></AdminRoute>} />
-      <Route path="/admin/users/:userId/storage" element={<AdminRoute><AdminStoragePage /></AdminRoute>} />
-      <Route path="/file/:fileId/versions" element={<ProtectedRoute><FileVersionsPage /></ProtectedRoute>} />
-      <Route path="/security" element={<ProtectedRoute accountPage><SecurityPage /></ProtectedRoute>} />
+      <Route
+        path="/favorites"
+        element={
+          <ProtectedRoute>
+            <DriveShortcutsPage key="favorites" recent={false} />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/recent"
+        element={
+          <ProtectedRoute>
+            <DriveShortcutsPage key="recent" recent />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/activity"
+        element={
+          <ProtectedRoute>
+            <ActivityPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/activity"
+        element={
+          <AdminRoute>
+            <ActivityPage admin />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/admin/users/:userId/storage"
+        element={
+          <AdminRoute>
+            <AdminStoragePage />
+          </AdminRoute>
+        }
+      />
+      <Route
+        path="/file/:fileId/versions"
+        element={
+          <ProtectedRoute>
+            <FileVersionsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/security"
+        element={
+          <ProtectedRoute accountPage>
+            <SecurityPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/login"
         element={
@@ -177,6 +246,24 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
+      <Route
+        path="/media"
+        element={
+          <ProtectedRoute>
+            <MediaLibraryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/requests"
+        element={
+          <ProtectedRoute>
+            <UploadRequestsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route path="/r/:token" element={<PublicRequestPage />} />
+      <Route path="/offline" element={<OfflinePage />} />
       <Route path="/s/:token" element={<SharedPage />} />
       <Route
         path="/folder/:folderId"
@@ -212,6 +299,7 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <PWAInstallPrompt />
         <AppRoutes />
       </AuthProvider>
     </BrowserRouter>

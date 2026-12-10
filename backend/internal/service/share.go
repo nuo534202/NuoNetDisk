@@ -478,7 +478,7 @@ func (s *ShareService) resolveSharedFile(ctx context.Context, link *model.ShareL
 // OpenSharedFile validates a share link and returns a streaming reader for the
 // requested file. When countDownload is true the share's download counter is
 // updated atomically, enforcing max_downloads.
-func (s *ShareService) OpenSharedFile(ctx context.Context, token string, fileID uuid.UUID, access string, countDownload bool) (io.ReadCloser, *model.File, error) {
+func (s *ShareService) OpenSharedFile(ctx context.Context, token string, fileID uuid.UUID, access string, countDownload bool) (io.ReadSeekCloser, *model.File, error) {
 	link, err := s.GetByToken(ctx, token)
 	if err != nil {
 		return nil, nil, err

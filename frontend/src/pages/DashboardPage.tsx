@@ -1,5 +1,16 @@
-import { useState, useEffect, useRef, useCallback, type FormEvent } from "react";
-import { Link, useParams, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  type FormEvent,
+} from "react";
+import {
+  Link,
+  useParams,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { useAuth } from "../store/useAuth";
 import { fileService } from "../services/files";
 import { folderService } from "../services/folders";
@@ -14,7 +25,12 @@ import SearchPanel from "../components/SearchPanel";
 import UploadQueuePanel from "../components/UploadQueuePanel";
 import { SvgIcon } from "../components/icons";
 import { ICON_PATHS } from "../components/iconPaths";
-import { formatDate, formatSize, getExtension, getFileType } from "../utils/fileTypes";
+import {
+  formatDate,
+  formatSize,
+  getExtension,
+  getFileType,
+} from "../utils/fileTypes";
 import type {
   BatchItemType,
   DriveShortcut,
@@ -62,9 +78,13 @@ export default function DashboardPage() {
 
   const [files, setFiles] = useState<AppFile[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
-  const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([{ id: null, name: "Root" }]);
+  const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbItem[]>([
+    { id: null, name: "Root" },
+  ]);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
-  const [currentFolderParentId, setCurrentFolderParentId] = useState<string | null>(null);
+  const [currentFolderParentId, setCurrentFolderParentId] = useState<
+    string | null
+  >(null);
   const [resolving, setResolving] = useState(true);
 
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -76,9 +96,9 @@ export default function DashboardPage() {
   const [pendingRenameValue, setPendingRenameValue] = useState("");
 
   const [moveTargets, setMoveTargets] = useState<ActionTarget[] | null>(null);
-  const [moveFolderStack, setMoveFolderStack] = useState<{ id: string | null; name: string }[]>([
-    { id: null, name: "Root" },
-  ]);
+  const [moveFolderStack, setMoveFolderStack] = useState<
+    { id: string | null; name: string }[]
+  >([{ id: null, name: "Root" }]);
   const [moveFolderList, setMoveFolderList] = useState<Folder[]>([]);
   const [moveLoading, setMoveLoading] = useState(false);
   const [moveError, setMoveError] = useState("");
@@ -86,7 +106,9 @@ export default function DashboardPage() {
   const [detailsFile, setDetailsFile] = useState<AppFile | null>(null);
   const [previewFile, setPreviewFile] = useState<AppFile | null>(null);
 
-  const [selected, setSelected] = useState<Map<string, ActionTarget>>(new Map());
+  const [selected, setSelected] = useState<Map<string, ActionTarget>>(
+    new Map(),
+  );
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [batchError, setBatchError] = useState("");
 
@@ -109,15 +131,24 @@ export default function DashboardPage() {
     if (!shortcutPreview) return;
     let active = true;
     fileService.get(shortcutPreview).then(
-      file => { if (active) setPreviewFile(file); },
-      error => { if (active) setActionError(errorMessage(error)); },
+      (file) => {
+        if (active) setPreviewFile(file);
+      },
+      (error) => {
+        if (active) setActionError(errorMessage(error));
+      },
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [shortcutPreview]);
 
   const reload = useCallback((fid: string | null) => {
     if (!fid) {
-      driveService.recent(0, 4).then(result => setRecent(result.items)).catch(() => setRecent([]));
+      driveService
+        .recent(0, 4)
+        .then((result) => setRecent(result.items))
+        .catch(() => setRecent([]));
     }
     Promise.all([
       fileService.list({ folder_id: fid || undefined, limit: 100 }),
@@ -156,7 +187,10 @@ export default function DashboardPage() {
   const reloadTimerRef = useRef<number | null>(null);
   const scheduleReload = useCallback(() => {
     if (reloadTimerRef.current) window.clearTimeout(reloadTimerRef.current);
-    reloadTimerRef.current = window.setTimeout(() => reload(currentFolderId), 400);
+    reloadTimerRef.current = window.setTimeout(
+      () => reload(currentFolderId),
+      400,
+    );
   }, [reload, currentFolderId]);
 
   useEffect(() => {
@@ -227,7 +261,10 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!searchOpen) return;
     function handleClick(event: MouseEvent) {
-      if (searchWrapRef.current && !searchWrapRef.current.contains(event.target as Node)) {
+      if (
+        searchWrapRef.current &&
+        !searchWrapRef.current.contains(event.target as Node)
+      ) {
         setSearchOpen(false);
       }
     }
@@ -243,7 +280,10 @@ export default function DashboardPage() {
       setSearchParams(nextParams, { replace: true });
     }
     if (!currentFolderId) {
-      driveService.recent(0, 4).then(result => setRecent(result.items)).catch(() => {});
+      driveService
+        .recent(0, 4)
+        .then((result) => setRecent(result.items))
+        .catch(() => {});
     }
   }
 
@@ -261,7 +301,11 @@ export default function DashboardPage() {
     try {
       await driveService.setFavorite(kind, item.id, !item.is_favorite);
       const update = <T extends AppFile | Folder>(items: T[]): T[] =>
-        items.map(entry => entry.id === item.id ? { ...entry, is_favorite: !item.is_favorite } : entry);
+        items.map((entry) =>
+          entry.id === item.id
+            ? { ...entry, is_favorite: !item.is_favorite }
+            : entry,
+        );
       if (kind === "file") setFiles(update);
       else setFolders(update);
     } catch (error) {
@@ -274,10 +318,18 @@ export default function DashboardPage() {
   function favoriteButton(kind: BatchItemType, item: AppFile | Folder) {
     const label = item.is_favorite ? "Remove favorite" : "Add favorite";
     return (
-      <button type="button" className={styles.actionBtn} title={label}
-        disabled={favoritePending !== null} aria-pressed={item.is_favorite}
+      <button
+        type="button"
+        className={styles.actionBtn}
+        title={label}
+        disabled={favoritePending !== null}
+        aria-pressed={item.is_favorite}
         aria-label={`Favorite ${item.name}`}
-        onClick={event => { event.stopPropagation(); void toggleFavorite(kind, item); }}>
+        onClick={(event) => {
+          event.stopPropagation();
+          void toggleFavorite(kind, item);
+        }}
+      >
         <span aria-hidden="true">{item.is_favorite ? "★" : "☆"}</span>
       </button>
     );
@@ -289,9 +341,10 @@ export default function DashboardPage() {
 
     if (fid && fname) {
       pendingNavRef.current = { id: fid, name: fname };
-      const newPath = pathSegments.length > 0
-        ? [...pathSegments, encodeURIComponent(fname)].join("/")
-        : encodeURIComponent(fname);
+      const newPath =
+        pathSegments.length > 0
+          ? [...pathSegments, encodeURIComponent(fname)].join("/")
+          : encodeURIComponent(fname);
       navigate(`/${hash}/${newPath}`);
     } else {
       navigate(`/${hash}`);
@@ -304,7 +357,8 @@ export default function DashboardPage() {
       return;
     }
     const parentPath = pathSegments.slice(0, -1).join("/");
-    const parentCrumb = breadcrumbs.length > 1 ? breadcrumbs[breadcrumbs.length - 2] : null;
+    const parentCrumb =
+      breadcrumbs.length > 1 ? breadcrumbs[breadcrumbs.length - 2] : null;
     if (parentCrumb && parentCrumb.id) {
       pendingNavRef.current = { id: parentCrumb.id, name: parentCrumb.name };
     }
@@ -370,7 +424,11 @@ export default function DashboardPage() {
     setRenameValue(name);
   }
 
-  async function performRename(id: string, type: BatchItemType, newName: string) {
+  async function performRename(
+    id: string,
+    type: BatchItemType,
+    newName: string,
+  ) {
     try {
       if (type === "file") {
         await fileService.update(id, { name: newName });
@@ -384,7 +442,10 @@ export default function DashboardPage() {
       if (type === "folder" && id === currentFolderId) {
         const hash = user?.user_hash;
         if (hash) {
-          const newPath = [...pathSegments.slice(0, -1), encodeURIComponent(newName)].join("/");
+          const newPath = [
+            ...pathSegments.slice(0, -1),
+            encodeURIComponent(newName),
+          ].join("/");
           navigate(`/${hash}/${newPath}`);
         }
       }
@@ -476,17 +537,23 @@ export default function DashboardPage() {
     try {
       const result = await batchService.move(
         moveTargets.map((target) => ({ type: target.type, id: target.id })),
-        destFolderId
+        destFolderId,
       );
       if (result.succeeded > 0) {
         reload(currentFolderId);
       }
       if (result.failed.length > 0) {
         const failedKeys = new Set(
-          result.failed.map((failure) => selectionKey(failure.type, failure.id))
+          result.failed.map((failure) =>
+            selectionKey(failure.type, failure.id),
+          ),
         );
         setMoveTargets((current) =>
-          current ? current.filter((target) => failedKeys.has(selectionKey(target.type, target.id))) : null
+          current
+            ? current.filter((target) =>
+                failedKeys.has(selectionKey(target.type, target.id)),
+              )
+            : null,
         );
         setSelected((current) => {
           const next = new Map<string, ActionTarget>();
@@ -523,12 +590,22 @@ export default function DashboardPage() {
   }
 
   const viewEntries: ActionTarget[] = [
-    ...folders.map((folder) => ({ type: "folder" as const, id: folder.id, name: folder.name })),
-    ...files.map((file) => ({ type: "file" as const, id: file.id, name: file.name })),
+    ...folders.map((folder) => ({
+      type: "folder" as const,
+      id: folder.id,
+      name: folder.name,
+    })),
+    ...files.map((file) => ({
+      type: "file" as const,
+      id: file.id,
+      name: file.name,
+    })),
   ];
   const allSelected =
     viewEntries.length > 0 &&
-    viewEntries.every((entry) => selected.has(selectionKey(entry.type, entry.id)));
+    viewEntries.every((entry) =>
+      selected.has(selectionKey(entry.type, entry.id)),
+    );
 
   function toggleSelectAll() {
     if (allSelected) {
@@ -545,8 +622,12 @@ export default function DashboardPage() {
   function handleBatchDownload() {
     if (selected.size === 0) return;
     const entries = Array.from(selected.values());
-    const fileIds = entries.filter((entry) => entry.type === "file").map((entry) => entry.id);
-    const folderIds = entries.filter((entry) => entry.type === "folder").map((entry) => entry.id);
+    const fileIds = entries
+      .filter((entry) => entry.type === "file")
+      .map((entry) => entry.id);
+    const folderIds = entries
+      .filter((entry) => entry.type === "folder")
+      .map((entry) => entry.id);
     const a = document.createElement("a");
     a.href = batchService.archiveUrl(fileIds, folderIds);
     a.click();
@@ -557,14 +638,19 @@ export default function DashboardPage() {
     setBatchError("");
     try {
       const result = await batchService.delete(
-        Array.from(selected.values()).map((entry) => ({ type: entry.type, id: entry.id }))
+        Array.from(selected.values()).map((entry) => ({
+          type: entry.type,
+          id: entry.id,
+        })),
       );
       if (result.succeeded > 0) {
         reload(currentFolderId);
       }
       if (result.failed.length > 0) {
         const failedKeys = new Set(
-          result.failed.map((failure) => selectionKey(failure.type, failure.id))
+          result.failed.map((failure) =>
+            selectionKey(failure.type, failure.id),
+          ),
         );
         setSelected((current) => {
           const next = new Map<string, ActionTarget>();
@@ -623,8 +709,13 @@ export default function DashboardPage() {
     e.preventDefault();
     if (!shareTarget) return;
 
-    const maxDownloads = shareMaxDownloads.trim() ? Number(shareMaxDownloads) : null;
-    if (maxDownloads !== null && (!Number.isInteger(maxDownloads) || maxDownloads < 1)) {
+    const maxDownloads = shareMaxDownloads.trim()
+      ? Number(shareMaxDownloads)
+      : null;
+    if (
+      maxDownloads !== null &&
+      (!Number.isInteger(maxDownloads) || maxDownloads < 1)
+    ) {
       setShareError("Download limit must be a positive whole number.");
       return;
     }
@@ -676,7 +767,9 @@ export default function DashboardPage() {
         return;
       }
 
-      const path = ancestors.map((ancestor) => encodeURIComponent(ancestor.name)).join("/");
+      const path = ancestors
+        .map((ancestor) => encodeURIComponent(ancestor.name))
+        .join("/");
       pendingNavRef.current = { id: folder.id, name: folder.name };
       setSearchOpen(false);
       navigate(path ? `/${hash}/${path}` : `/${hash}`);
@@ -696,7 +789,13 @@ export default function DashboardPage() {
   }
 
   if (resolving) {
-    return <div className={styles.container}><div className={styles.empty}><p>Loading...</p></div></div>;
+    return (
+      <div className={styles.container}>
+        <div className={styles.empty}>
+          <p>Loading...</p>
+        </div>
+      </div>
+    );
   }
 
   const hasContent = folders.length > 0 || files.length > 0;
@@ -707,11 +806,14 @@ export default function DashboardPage() {
         <span className={styles.logo}>NuoNetDisk</span>
         <div className={styles.headerActions}>
           {user?.is_admin && (
-            <span className={styles.linkBtn} onClick={() => navigate('/admin')}>
+            <span className={styles.linkBtn} onClick={() => navigate("/admin")}>
               Admin Panel
             </span>
           )}
-          <span className={styles.userInfo} onClick={() => navigate('/profile')}>
+          <span
+            className={styles.userInfo}
+            onClick={() => navigate("/profile")}
+          >
             {user?.avatar_url && (
               <img
                 src={`${user.avatar_url}?token=${encodeURIComponent(getAccessToken() || "")}`}
@@ -721,15 +823,23 @@ export default function DashboardPage() {
             )}
             {user?.display_name}
           </span>
-          <button className={styles.logoutBtn} onClick={logout}>Sign Out</button>
+          <button className={styles.logoutBtn} onClick={logout}>
+            Sign Out
+          </button>
         </div>
       </header>
 
       <div className={styles.toolbar}>
-        <button className={styles.toolbarBtn} onClick={() => setShowCreateDialog(true)}>
+        <button
+          className={styles.toolbarBtn}
+          onClick={() => setShowCreateDialog(true)}
+        >
           + New Folder
         </button>
-        <button className={styles.toolbarBtn} onClick={() => fileInputRef.current?.click()}>
+        <button
+          className={styles.toolbarBtn}
+          onClick={() => fileInputRef.current?.click()}
+        >
           Upload Files
         </button>
         <div className={styles.searchWrap} ref={searchWrapRef}>
@@ -783,41 +893,77 @@ export default function DashboardPage() {
           onChange={handleUpload}
         />
         <div className={styles.toolbarRight}>
-          <Link to="/favorites" className={styles.recycleBinBtn}>Favorites</Link>
-          <Link to="/recent" className={styles.recycleBinBtn}>Recent</Link>
-          <Link to="/activity" className={styles.recycleBinBtn}>Activity</Link>
-          <a href="/shares" className={styles.recycleBinBtn}>Shares</a>
-          <a href="/recycle-bin" className={styles.recycleBinBtn}>Recycle Bin</a>
+          <Link to="/favorites" className={styles.recycleBinBtn}>
+            Favorites
+          </Link>
+          <Link to="/recent" className={styles.recycleBinBtn}>
+            Recent
+          </Link>
+          <Link to="/media" className={styles.recycleBinBtn}>
+            Media
+          </Link>
+          <Link
+            to={`/requests${currentFolderId ? `?folder=${currentFolderId}` : ""}`}
+            className={styles.recycleBinBtn}
+          >
+            Requests
+          </Link>
+          <Link to="/activity" className={styles.recycleBinBtn}>
+            Activity
+          </Link>
+          <a href="/shares" className={styles.recycleBinBtn}>
+            Shares
+          </a>
+          <a href="/recycle-bin" className={styles.recycleBinBtn}>
+            Recycle Bin
+          </a>
         </div>
       </div>
 
-      {actionError && <p className={styles.actionError} role="alert">{actionError}</p>}
+      {actionError && (
+        <p className={styles.actionError} role="alert">
+          {actionError}
+        </p>
+      )}
       {!currentFolderId && recent.length > 0 && (
-        <section className={styles.recentFiles} aria-labelledby="recent-heading">
+        <section
+          className={styles.recentFiles}
+          aria-labelledby="recent-heading"
+        >
           <h2 id="recent-heading">Recent files</h2>
           <ul>
-            {recent.map(item => (
-              <li key={item.id}><Link to={shortcutPath(user?.user_hash ?? "", item)}>{item.name}</Link></li>
+            {recent.map((item) => (
+              <li key={item.id}>
+                <Link to={shortcutPath(user?.user_hash ?? "", item)}>
+                  {item.name}
+                </Link>
+              </li>
             ))}
           </ul>
         </section>
       )}
       <div className={styles.breadcrumb}>
         {breadcrumbs.map((item, i) => (
-          <span key={item.id ?? "root"} style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+          <span
+            key={item.id ?? "root"}
+            style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}
+          >
             {i > 0 && <span className={styles.breadcrumbSep}>/</span>}
             {i === breadcrumbs.length - 1 ? (
               <span className={styles.breadcrumbCurrent}>{item.name}</span>
             ) : (
-              <span className={styles.breadcrumbLink} onClick={() => {
-                const targetPath = pathSegments.slice(0, i).join("/");
-                const hash = user?.user_hash;
-                if (!hash) return;
-                if (item.id) {
-                  pendingNavRef.current = { id: item.id, name: item.name };
-                }
-                navigate(targetPath ? `/${hash}/${targetPath}` : `/${hash}`);
-              }}>
+              <span
+                className={styles.breadcrumbLink}
+                onClick={() => {
+                  const targetPath = pathSegments.slice(0, i).join("/");
+                  const hash = user?.user_hash;
+                  if (!hash) return;
+                  if (item.id) {
+                    pendingNavRef.current = { id: item.id, name: item.name };
+                  }
+                  navigate(targetPath ? `/${hash}/${targetPath}` : `/${hash}`);
+                }}
+              >
                 {item.name}
               </span>
             )}
@@ -844,7 +990,10 @@ export default function DashboardPage() {
             >
               Delete
             </button>
-            <button className={`${styles.batchBtn} ${styles.batchClear}`} onClick={clearSelection}>
+            <button
+              className={`${styles.batchBtn} ${styles.batchClear}`}
+              onClick={clearSelection}
+            >
               Clear
             </button>
           </div>
@@ -856,15 +1005,27 @@ export default function DashboardPage() {
           <div className={styles.empty}>
             <div className={styles.emptyIcon}>&#128193;</div>
             <p>This folder is empty</p>
-            <p style={{ fontSize: "0.85rem" }}>Upload files or create a folder to get started</p>
+            <p style={{ fontSize: "0.85rem" }}>
+              Upload files or create a folder to get started
+            </p>
           </div>
         ) : (
           <div className={styles.gridTable}>
             {currentFolderId && (
-              <div className={styles.gridRow} onClick={() => navigateToParent(currentFolderParentId)}>
+              <div
+                className={styles.gridRow}
+                onClick={() => navigateToParent(currentFolderParentId)}
+              >
                 <span className={styles.selectCell}></span>
-                <span className={styles.rowIcon}><SvgIcon path={ICON_PATHS.parentUp} /></span>
-                <span className={styles.rowName} style={{ fontStyle: "italic", color: "var(--muted)" }}>..</span>
+                <span className={styles.rowIcon}>
+                  <SvgIcon path={ICON_PATHS.parentUp} />
+                </span>
+                <span
+                  className={styles.rowName}
+                  style={{ fontStyle: "italic", color: "var(--muted)" }}
+                >
+                  ..
+                </span>
                 <span className={styles.rowSize}></span>
                 <span className={styles.rowDate}></span>
                 <span className={styles.rowActions}></span>
@@ -891,8 +1052,15 @@ export default function DashboardPage() {
                 </div>
 
                 {folders.map((f) => (
-                  <div key={f.id} className={styles.gridRow} onClick={() => navigateToFolder(f.id, f.name)}>
-                    <span className={styles.selectCell} onClick={(e) => e.stopPropagation()}>
+                  <div
+                    key={f.id}
+                    className={styles.gridRow}
+                    onClick={() => navigateToFolder(f.id, f.name)}
+                  >
+                    <span
+                      className={styles.selectCell}
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <input
                         type="checkbox"
                         className={styles.checkbox}
@@ -901,22 +1069,54 @@ export default function DashboardPage() {
                         aria-label={`Select folder ${f.name}`}
                       />
                     </span>
-                    <span className={styles.rowIcon}><SvgIcon path={ICON_PATHS.folder} /></span>
+                    <span className={styles.rowIcon}>
+                      <SvgIcon path={ICON_PATHS.folder} />
+                    </span>
                     <span className={styles.rowName}>{f.name}</span>
                     <span className={styles.rowSize}>-</span>
-                    <span className={styles.rowDate}>{formatDate(f.created_at)}</span>
+                    <span className={styles.rowDate}>
+                      {formatDate(f.created_at)}
+                    </span>
                     <span className={styles.rowActions}>
                       {favoriteButton("folder", f)}
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openShare("folder", f.id, f.name); }} title="Share">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openShare("folder", f.id, f.name);
+                        }}
+                        title="Share"
+                      >
                         <SvgIcon path={ICON_PATHS.share} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openRename("folder", f.id, f.name); }} title="Rename">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRename("folder", f.id, f.name);
+                        }}
+                        title="Rename"
+                      >
                         <SvgIcon path={ICON_PATHS.rename} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openMove("folder", f.id, f.name); }} title="Move">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openMove("folder", f.id, f.name);
+                        }}
+                        title="Move"
+                      >
                         <SvgIcon path={ICON_PATHS.move} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); handleDeleteFolder(f.id); }} title="Delete">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteFolder(f.id);
+                        }}
+                        title="Delete"
+                      >
                         <SvgIcon path={ICON_PATHS.delete} />
                       </button>
                     </span>
@@ -924,8 +1124,15 @@ export default function DashboardPage() {
                 ))}
 
                 {files.map((f) => (
-                  <div key={f.id} className={styles.gridRow} onClick={() => void openPreview(f)}>
-                    <span className={styles.selectCell} onClick={(e) => e.stopPropagation()}>
+                  <div
+                    key={f.id}
+                    className={styles.gridRow}
+                    onClick={() => void openPreview(f)}
+                  >
+                    <span
+                      className={styles.selectCell}
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <input
                         type="checkbox"
                         className={styles.checkbox}
@@ -935,33 +1142,90 @@ export default function DashboardPage() {
                       />
                     </span>
                     <span className={styles.rowIcon}>
-                      <SvgIcon path={ICON_PATHS[getFileType(getExtension(f.name)) as keyof typeof ICON_PATHS] || ICON_PATHS.generic} />
+                      <SvgIcon
+                        path={
+                          ICON_PATHS[
+                            getFileType(
+                              getExtension(f.name),
+                            ) as keyof typeof ICON_PATHS
+                          ] || ICON_PATHS.generic
+                        }
+                      />
                     </span>
                     <span className={styles.rowName}>{f.name}</span>
                     <span className={styles.rowSize}>{formatSize(f.size)}</span>
-                    <span className={styles.rowDate}>{formatDate(f.created_at)}</span>
+                    <span className={styles.rowDate}>
+                      {formatDate(f.created_at)}
+                    </span>
                     <span className={styles.rowActions}>
                       {favoriteButton("file", f)}
-                      <Link className={styles.actionBtn} to={`/file/${f.id}/versions`} aria-label={`Version history for ${f.name}`}
-                        title="Version history" onClick={event => event.stopPropagation()}>
+                      <Link
+                        className={styles.actionBtn}
+                        to={`/file/${f.id}/versions`}
+                        aria-label={`Version history for ${f.name}`}
+                        title="Version history"
+                        onClick={(event) => event.stopPropagation()}
+                      >
                         <SvgIcon path={ICON_PATHS.restore} />
                       </Link>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); setDetailsFile(f); }} title="Details">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDetailsFile(f);
+                        }}
+                        title="Details"
+                      >
                         <SvgIcon path={ICON_PATHS.details} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openShare("file", f.id, f.name); }} title="Share">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openShare("file", f.id, f.name);
+                        }}
+                        title="Share"
+                      >
                         <SvgIcon path={ICON_PATHS.share} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openRename("file", f.id, f.name); }} title="Rename">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openRename("file", f.id, f.name);
+                        }}
+                        title="Rename"
+                      >
                         <SvgIcon path={ICON_PATHS.rename} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); openMove("file", f.id, f.name); }} title="Move">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openMove("file", f.id, f.name);
+                        }}
+                        title="Move"
+                      >
                         <SvgIcon path={ICON_PATHS.move} />
                       </button>
-                      <button className={styles.downloadBtn} onClick={(e) => { e.stopPropagation(); handleDownload(f.id); }} title="Download">
+                      <button
+                        className={styles.downloadBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownload(f.id);
+                        }}
+                        title="Download"
+                      >
                         <SvgIcon path={ICON_PATHS.download} />
                       </button>
-                      <button className={styles.actionBtn} onClick={(e) => { e.stopPropagation(); handleDeleteFile(f.id); }} title="Delete">
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteFile(f.id);
+                        }}
+                        title="Delete"
+                      >
                         <SvgIcon path={ICON_PATHS.delete} />
                       </button>
                     </span>
@@ -974,8 +1238,14 @@ export default function DashboardPage() {
       </div>
 
       {showCreateDialog && (
-        <div className={styles.dialog} onClick={() => setShowCreateDialog(false)}>
-          <div className={styles.dialogCard} onClick={(e) => e.stopPropagation()}>
+        <div
+          className={styles.dialog}
+          onClick={() => setShowCreateDialog(false)}
+        >
+          <div
+            className={styles.dialogCard}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 className={styles.dialogTitle}>New Folder</h2>
             <form onSubmit={handleCreateFolder}>
               <input
@@ -987,7 +1257,11 @@ export default function DashboardPage() {
                 autoFocus
               />
               <div className={styles.dialogActions}>
-                <button type="button" className={styles.dialogCancel} onClick={() => setShowCreateDialog(false)}>
+                <button
+                  type="button"
+                  className={styles.dialogCancel}
+                  onClick={() => setShowCreateDialog(false)}
+                >
                   Cancel
                 </button>
                 <button type="submit" className={styles.dialogConfirm}>
@@ -1001,8 +1275,13 @@ export default function DashboardPage() {
 
       {renameTarget && (
         <div className={styles.dialog} onClick={() => setRenameTarget(null)}>
-          <div className={styles.dialogCard} onClick={(e) => e.stopPropagation()}>
-            <h2 className={styles.dialogTitle}>Rename {renameTarget.type === "file" ? "file" : "folder"}</h2>
+          <div
+            className={styles.dialogCard}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className={styles.dialogTitle}>
+              Rename {renameTarget.type === "file" ? "file" : "folder"}
+            </h2>
             <form onSubmit={handleRename}>
               <input
                 className={styles.dialogInput}
@@ -1013,7 +1292,11 @@ export default function DashboardPage() {
                 autoFocus
               />
               <div className={styles.dialogActions}>
-                <button type="button" className={styles.dialogCancel} onClick={() => setRenameTarget(null)}>
+                <button
+                  type="button"
+                  className={styles.dialogCancel}
+                  onClick={() => setRenameTarget(null)}
+                >
                   Cancel
                 </button>
                 <button type="submit" className={styles.dialogConfirm}>
@@ -1029,15 +1312,35 @@ export default function DashboardPage() {
         <div className={styles.dialog}>
           <div className={styles.dialogCard}>
             <h2 className={styles.dialogTitle}>Change file extension?</h2>
-            <p style={{ marginBottom: "1rem", color: "var(--muted)", fontSize: "0.9rem", lineHeight: "1.5" }}>
-              You are about to change the extension from <strong>{getExtension(renameTarget?.name || "")}</strong> to <strong>{getExtension(pendingRenameValue)}</strong>.
-              This may make the file unusable. Are you sure?
+            <p
+              style={{
+                marginBottom: "1rem",
+                color: "var(--muted)",
+                fontSize: "0.9rem",
+                lineHeight: "1.5",
+              }}
+            >
+              You are about to change the extension from{" "}
+              <strong>{getExtension(renameTarget?.name || "")}</strong> to{" "}
+              <strong>{getExtension(pendingRenameValue)}</strong>. This may make
+              the file unusable. Are you sure?
             </p>
             <div className={styles.dialogActions}>
-              <button type="button" className={styles.dialogCancel} onClick={() => { setShowExtWarning(false); setPendingRenameValue(""); }}>
+              <button
+                type="button"
+                className={styles.dialogCancel}
+                onClick={() => {
+                  setShowExtWarning(false);
+                  setPendingRenameValue("");
+                }}
+              >
                 Cancel
               </button>
-              <button type="button" className={styles.dialogConfirm} onClick={confirmExtChange}>
+              <button
+                type="button"
+                className={styles.dialogConfirm}
+                onClick={confirmExtChange}
+              >
                 Confirm
               </button>
             </div>
@@ -1047,11 +1350,16 @@ export default function DashboardPage() {
 
       {moveTargets && (
         <div className={styles.dialog} onClick={closeMoveDialog}>
-          <div className={styles.moveDialogCard} onClick={(e) => e.stopPropagation()}>
+          <div
+            className={styles.moveDialogCard}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 className={styles.dialogTitle}>
-              {moveTargets.length === 1
-                ? <>Move &ldquo;{moveTargets[0].name}&rdquo;</>
-                : `Move ${moveTargets.length} items`}
+              {moveTargets.length === 1 ? (
+                <>Move &ldquo;{moveTargets[0].name}&rdquo;</>
+              ) : (
+                `Move ${moveTargets.length} items`
+              )}
             </h2>
 
             <div className={styles.moveBreadcrumb}>
@@ -1065,17 +1373,28 @@ export default function DashboardPage() {
                 Root
               </span>
               {moveFolderStack.slice(1).map((item, i) => (
-                <span key={item.id ?? "root"} style={{ display: "flex", alignItems: "center", gap: "0.25rem" }}>
+                <span
+                  key={item.id ?? "root"}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.25rem",
+                  }}
+                >
                   <span className={styles.breadcrumbSep}>/</span>
                   {i === moveFolderStack.length - 2 ? (
-                    <span className={styles.moveBreadcrumbCurrent}>{item.name}</span>
+                    <span className={styles.moveBreadcrumbCurrent}>
+                      {item.name}
+                    </span>
                   ) : (
                     <span
                       className={styles.moveBreadcrumbLink}
                       onClick={() => {
                         const newStack = moveFolderStack.slice(0, i + 2);
                         setMoveFolderStack(newStack);
-                        loadMoveFolders(newStack[newStack.length - 1]?.id ?? null);
+                        loadMoveFolders(
+                          newStack[newStack.length - 1]?.id ?? null,
+                        );
                       }}
                     >
                       {item.name}
@@ -1120,7 +1439,11 @@ export default function DashboardPage() {
               >
                 Cancel
               </button>
-              <button type="button" className={styles.dialogConfirm} onClick={handleMoveHere}>
+              <button
+                type="button"
+                className={styles.dialogConfirm}
+                onClick={handleMoveHere}
+              >
                 Move here
               </button>
             </div>
@@ -1130,7 +1453,10 @@ export default function DashboardPage() {
 
       {detailsFile && (
         <div className={styles.dialog} onClick={() => setDetailsFile(null)}>
-          <div className={styles.detailsCard} onClick={(e) => e.stopPropagation()}>
+          <div
+            className={styles.detailsCard}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 className={styles.dialogTitle}>File details</h2>
             <table className={styles.detailsTable}>
               <tbody>
@@ -1140,25 +1466,37 @@ export default function DashboardPage() {
                 </tr>
                 <tr>
                   <td className={styles.detailsLabel}>Size</td>
-                  <td className={styles.detailsValue}>{formatSize(detailsFile.size)}</td>
+                  <td className={styles.detailsValue}>
+                    {formatSize(detailsFile.size)}
+                  </td>
                 </tr>
                 <tr>
                   <td className={styles.detailsLabel}>Location</td>
-                  <td className={styles.detailsValue}>{getFileLocation(detailsFile, breadcrumbs)}</td>
+                  <td className={styles.detailsValue}>
+                    {getFileLocation(detailsFile, breadcrumbs)}
+                  </td>
                 </tr>
 
                 <tr>
                   <td className={styles.detailsLabel}>Created</td>
-                  <td className={styles.detailsValue}>{formatDate(detailsFile.created_at)}</td>
+                  <td className={styles.detailsValue}>
+                    {formatDate(detailsFile.created_at)}
+                  </td>
                 </tr>
                 <tr>
                   <td className={styles.detailsLabel}>Updated</td>
-                  <td className={styles.detailsValue}>{formatDate(detailsFile.updated_at)}</td>
+                  <td className={styles.detailsValue}>
+                    {formatDate(detailsFile.updated_at)}
+                  </td>
                 </tr>
               </tbody>
             </table>
             <div className={styles.dialogActions}>
-              <button type="button" className={styles.dialogConfirm} onClick={() => setDetailsFile(null)}>
+              <button
+                type="button"
+                className={styles.dialogConfirm}
+                onClick={() => setDetailsFile(null)}
+              >
                 Close
               </button>
             </div>
@@ -1168,15 +1506,23 @@ export default function DashboardPage() {
 
       {previewFile && (
         <div className={styles.dialog} onClick={closePreview}>
-          <div className={styles.previewCard} onClick={(e) => e.stopPropagation()}>
+          <div
+            className={styles.previewCard}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className={styles.previewHeader}>
               <div className={styles.previewInfo}>
                 <h2 className={styles.dialogTitle}>{previewFile.name}</h2>
-                <span className={styles.previewMeta}>{formatSize(previewFile.size)}</span>
+                <span className={styles.previewMeta}>
+                  {formatSize(previewFile.size)}
+                </span>
               </div>
               <button
                 className={styles.actionBtn}
-                onClick={(e) => { e.stopPropagation(); void handleDownload(previewFile.id); }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleDownload(previewFile.id);
+                }}
                 title="Download"
               >
                 <SvgIcon path={ICON_PATHS.download} />
@@ -1190,14 +1536,23 @@ export default function DashboardPage() {
                   className={styles.previewImage}
                 />
               ) : previewFile.mime_type.startsWith("video/") ? (
-                <video controls className={styles.previewMedia} src={fileService.previewUrl(previewFile.id)}>
+                <video
+                  controls
+                  className={styles.previewMedia}
+                  src={fileService.previewUrl(previewFile.id)}
+                >
                   Your browser does not support video preview.
                 </video>
               ) : previewFile.mime_type.startsWith("audio/") ? (
-                <audio controls className={styles.previewAudio} src={fileService.previewUrl(previewFile.id)}>
+                <audio
+                  controls
+                  className={styles.previewAudio}
+                  src={fileService.previewUrl(previewFile.id)}
+                >
                   Your browser does not support audio preview.
                 </audio>
-              ) : previewFile.mime_type === "application/pdf" || previewFile.mime_type.startsWith("text/") ? (
+              ) : previewFile.mime_type === "application/pdf" ||
+                previewFile.mime_type.startsWith("text/") ? (
                 <iframe
                   src={fileService.previewUrl(previewFile.id)}
                   className={styles.previewIframe}
@@ -1231,20 +1586,35 @@ export default function DashboardPage() {
       )}
 
       {batchDeleteOpen && (
-        <div className={styles.dialog} onClick={() => setBatchDeleteOpen(false)}>
-          <div className={styles.dialogCard} onClick={(e) => e.stopPropagation()}>
+        <div
+          className={styles.dialog}
+          onClick={() => setBatchDeleteOpen(false)}
+        >
+          <div
+            className={styles.dialogCard}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 className={styles.dialogTitle}>
               Delete {selected.size} item{selected.size === 1 ? "" : "s"}?
             </h2>
             <p className={styles.dialogText}>
-              The selected files and folders will be moved to the recycle bin. Folder contents are included.
+              The selected files and folders will be moved to the recycle bin.
+              Folder contents are included.
             </p>
             {batchError && <p className={styles.errorText}>{batchError}</p>}
             <div className={styles.dialogActions}>
-              <button type="button" className={styles.dialogCancel} onClick={() => setBatchDeleteOpen(false)}>
+              <button
+                type="button"
+                className={styles.dialogCancel}
+                onClick={() => setBatchDeleteOpen(false)}
+              >
                 Cancel
               </button>
-              <button type="button" className={styles.deleteBtn} onClick={handleBatchDelete}>
+              <button
+                type="button"
+                className={styles.deleteBtn}
+                onClick={handleBatchDelete}
+              >
                 Delete
               </button>
             </div>
@@ -1254,7 +1624,10 @@ export default function DashboardPage() {
 
       {shareTarget && (
         <div className={styles.dialog} onClick={closeShareDialog}>
-          <div className={styles.dialogCard} onClick={(e) => e.stopPropagation()}>
+          <div
+            className={styles.dialogCard}
+            onClick={(e) => e.stopPropagation()}
+          >
             <h2 className={styles.dialogTitle}>
               Share &ldquo;{shareTarget.name}&rdquo;
             </h2>
@@ -1262,7 +1635,11 @@ export default function DashboardPage() {
             {shareResult ? (
               <>
                 <p className={styles.dialogText}>
-                  Anyone with this link can view {shareTarget.type === "file" ? "the file" : "the folder and download its files"}.
+                  Anyone with this link can view{" "}
+                  {shareTarget.type === "file"
+                    ? "the file"
+                    : "the folder and download its files"}
+                  .
                 </p>
                 <div className={styles.shareLinkRow}>
                   <input
@@ -1271,12 +1648,18 @@ export default function DashboardPage() {
                     value={shareService.pageUrl(shareResult.token)}
                     onFocus={(e) => e.target.select()}
                   />
-                  <button type="button" className={styles.copyBtn} onClick={copyShareLink}>
+                  <button
+                    type="button"
+                    className={styles.copyBtn}
+                    onClick={copyShareLink}
+                  >
                     {copied ? "Copied" : "Copy"}
                   </button>
                 </div>
                 <div className={styles.shareMeta}>
-                  {shareResult.password_protected && <span>Password protected</span>}
+                  {shareResult.password_protected && (
+                    <span>Password protected</span>
+                  )}
                   <span>
                     {shareResult.max_downloads
                       ? `Limit ${shareResult.max_downloads} downloads`
@@ -1290,10 +1673,19 @@ export default function DashboardPage() {
                 </div>
                 {shareError && <p className={styles.errorText}>{shareError}</p>}
                 <div className={styles.dialogActions}>
-                  <button type="button" className={styles.dialogCancel} onClick={closeShareDialog}>
+                  <button
+                    type="button"
+                    className={styles.dialogCancel}
+                    onClick={closeShareDialog}
+                  >
                     Done
                   </button>
-                  <a className={styles.dialogConfirm} href={shareService.pageUrl(shareResult.token)} target="_blank" rel="noreferrer">
+                  <a
+                    className={styles.dialogConfirm}
+                    href={shareService.pageUrl(shareResult.token)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     Open link
                   </a>
                 </div>
@@ -1301,7 +1693,9 @@ export default function DashboardPage() {
             ) : (
               <form onSubmit={handleCreateShare}>
                 <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="share-expiry">Link expires</label>
+                  <label className={styles.formLabel} htmlFor="share-expiry">
+                    Link expires
+                  </label>
                   <select
                     id="share-expiry"
                     className={styles.formSelect}
@@ -1317,7 +1711,9 @@ export default function DashboardPage() {
                 </div>
 
                 <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="share-password">Password (optional)</label>
+                  <label className={styles.formLabel} htmlFor="share-password">
+                    Password (optional)
+                  </label>
                   <input
                     id="share-password"
                     className={styles.formInput}
@@ -1330,7 +1726,9 @@ export default function DashboardPage() {
                 </div>
 
                 <div className={styles.formField}>
-                  <label className={styles.formLabel} htmlFor="share-limit">Download limit (optional)</label>
+                  <label className={styles.formLabel} htmlFor="share-limit">
+                    Download limit (optional)
+                  </label>
                   <input
                     id="share-limit"
                     className={styles.formInput}
@@ -1345,10 +1743,18 @@ export default function DashboardPage() {
                 {shareError && <p className={styles.errorText}>{shareError}</p>}
 
                 <div className={styles.dialogActions}>
-                  <button type="button" className={styles.dialogCancel} onClick={closeShareDialog}>
+                  <button
+                    type="button"
+                    className={styles.dialogCancel}
+                    onClick={closeShareDialog}
+                  >
                     Cancel
                   </button>
-                  <button type="submit" className={styles.dialogConfirm} disabled={shareCreating}>
+                  <button
+                    type="submit"
+                    className={styles.dialogConfirm}
+                    disabled={shareCreating}
+                  >
                     {shareCreating ? "Creating..." : "Create link"}
                   </button>
                 </div>

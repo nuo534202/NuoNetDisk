@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -250,10 +251,14 @@ func TestSharedFolderScopesBrowsingAndFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("inside file download failed: %v", err)
 	}
-	data, _ := io.ReadAll(reader)
-	reader.Close()
-	if string(data) != "inside" {
-		t.Errorf("content = %q", data)
+	var data bytes.Buffer
+	_, copyErr := io.Copy(&data, reader)
+	closeErr := reader.Close()
+	if copyErr != nil || closeErr != nil {
+		t.Fatalf("copy=%v close=%v", copyErr, closeErr)
+	}
+	if data.String() != "inside" {
+		t.Errorf("content = %q", data.String())
 	}
 
 	if _, _, err := svc.OpenSharedFile(context.Background(), link.Token, outsideFile.ID, "", false); !errors.Is(err, model.ErrNotFound) {

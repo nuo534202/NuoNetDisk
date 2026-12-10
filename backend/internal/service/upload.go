@@ -119,7 +119,7 @@ func (s *FileService) RestoreVersion(ctx context.Context, userID, fileID uuid.UU
 	return s.fileRepo.RestoreVersion(ctx, userID, fileID, number)
 }
 
-func (s *FileService) DownloadVersion(ctx context.Context, userID, fileID uuid.UUID, number int) (io.ReadCloser, string, int64, error) {
+func (s *FileService) DownloadVersion(ctx context.Context, userID, fileID uuid.UUID, number int) (io.ReadSeekCloser, string, int64, error) {
 	version, name, err := s.fileRepo.Version(ctx, userID, fileID, number)
 	if err != nil {
 		return nil, "", 0, err

@@ -55,13 +55,19 @@ type fakeStorage struct {
 }
 
 func (f *fakeStorage) Upload(context.Context, string, io.Reader, int64, string) error { return nil }
-func (f *fakeStorage) Download(_ context.Context, key string) (io.ReadCloser, error) {
+func (f *fakeStorage) Download(_ context.Context, key string) (io.ReadSeekCloser, error) {
 	content, ok := f.objects[key]
 	if !ok {
 		return nil, errors.New("missing object")
 	}
-	return io.NopCloser(strings.NewReader(content)), nil
+	return fakeSeekCloser{strings.NewReader(content)}, nil
 }
+
+type fakeSeekCloser struct {
+	*strings.Reader
+}
+
+func (fakeSeekCloser) Close() error                                        { return nil }
 func (f *fakeStorage) Stat(context.Context, string) (int64, string, error) { return 0, "", nil }
 func (f *fakeStorage) Delete(context.Context, string) error                { return nil }
 func (f *fakeStorage) Copy(context.Context, string, string) error          { return nil }
@@ -138,9 +144,13 @@ func TestPlanBatchArchiveAndWrite(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open %s: %v", file.Name, err)
 		}
-		data, _ := io.ReadAll(rc)
-		rc.Close()
-		contents[file.Name] = string(data)
+		var data bytes.Buffer
+		_, copyErr := io.Copy(&data, rc)
+		closeErr := rc.Close()
+		if copyErr != nil || closeErr != nil {
+			t.Fatalf("read %s: copy=%v close=%v", file.Name, copyErr, closeErr)
+		}
+		contents[file.Name] = data.String()
 	}
 
 	if contents["Trip/Day 1/photo.jpg"] != "photo-bytes" {

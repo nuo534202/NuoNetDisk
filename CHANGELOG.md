@@ -14,6 +14,10 @@
 - Account security: password changes, active-device listing, single-device sign-out, and global sign-out.
 - Recycle-bin cleanup now queues current and historical objects and retries RustFS deletion failures.
 - Admin activity view reports account-level actions without exposing private resource names or IDs.
+- File requests: public upload links with expiry, optional passwords, use limits, per-file size limits, revocation, and direct-to-folder uploads.
+- Media library with image, video, and audio browsing plus byte-range support for seeking without full-file re-downloads.
+- PWA support: web manifest, offline app shell, install prompt, safe-area handling, and mobile-first touch targets.
+- WebDAV access for non-admin users with streaming uploads, quota reservations, version-preserving overwrites, recycle-bin deletes, move/rename, and single-file copy.
 
 ### Security
 
@@ -25,12 +29,15 @@
 - Nginx access logs omit query strings so bearer-token download links are not recorded.
 - Avatar uploads use a hard request limit, opaque object keys, and server-side MIME detection; profile updates no longer accept a client-supplied internal object key.
 - Download and preview filenames use RFC 5987-safe `Content-Disposition` headers.
+- Public request uploads require a known body length, enforce request and account limits before reading, use opaque object keys, and release claimed request uses on failure.
+- WebDAV Basic authentication is restricted to non-admin users and verifies declared PUT body lengths before committing metadata.
 
 ### Infrastructure
 
 - Replaced MinIO with RustFS 1.0.7 (S3-compatible object store) after MinIO discontinued community images; the backend keeps using the minio-go SDK, its configuration moved to `S3_*` variables with legacy `MINIO_*` names still accepted, and the admin dashboard now reports the store as `services.object_storage`.
 - Added an opt-in PostgreSQL integration test for the search SQL (`E2E_DATABASE_URL`).
 - Added an opt-in PostgreSQL integration test covering quota reservations, version restore, favorites, recycle-bin restore and purge, activity records, and refresh-token session rotation (`E2E_DATABASE_URL`).
+- Added an opt-in PostgreSQL integration test covering file requests, media filtering, and WebDAV path operations (`E2E_DATABASE_URL`).
 
 ## v0.1.0 (2026-06-17)
 

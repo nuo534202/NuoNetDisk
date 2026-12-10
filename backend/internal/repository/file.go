@@ -171,6 +171,14 @@ func scanFile(row pgx.Row) (*model.File, error) {
 	return file, nil
 }
 
+func (r *FileRepository) GetByNameAndParent(ctx context.Context, userID uuid.UUID, name string, parentID *uuid.UUID) (*model.File, error) {
+	query := `SELECT ` + fileColumns + `
+		FROM files
+		WHERE user_id = $1 AND name = $2 AND parent_folder_id IS NOT DISTINCT FROM $3
+		  AND is_deleted = FALSE`
+	return scanFile(r.pool.QueryRow(ctx, query, userID, name, parentID))
+}
+
 func (r *FileRepository) ListByIDs(ctx context.Context, userID uuid.UUID, ids []uuid.UUID) ([]*model.File, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -262,4 +270,49 @@ func (r *FileRepository) CountDeleted(ctx context.Context) (int, error) {
 	var count int
 	err := r.pool.QueryRow(ctx, "SELECT COUNT(*) FROM files WHERE is_deleted = true").Scan(&count)
 	return count, err
+}
+
+func (r *FileRepository) ListMedia(ctx context.Context, userID uuid.UUID, mediaType string, offset, limit int) ([]*model.File, int, error) {
+	condition := "mime_type LIKE 'image/%' OR mime_type LIKE 'video/%' OR mime_type LIKE 'audio/%'"
+	args := []any{userID}
+	switch mediaType {
+	case "":
+	case "image":
+		condition = "mime_type LIKE 'image/%'"
+	case "video":
+		condition = "mime_type LIKE 'video/%'"
+	case "audio":
+		condition = "mime_type LIKE 'audio/%'"
+	default:
+		return nil, 0, model.ErrInvalidInput
+	}
+
+	var total int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM files
+		WHERE user_id = $1 AND is_deleted = FALSE AND (`+condition+`)`, args...).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+fileColumns+`
+		FROM files
+		WHERE user_id = $1 AND is_deleted = FALSE AND (`+condition+`)
+		ORDER BY updated_at DESC, id DESC
+		OFFSET $2 LIMIT $3`, userID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	files := make([]*model.File, 0)
+	for rows.Next() {
+		file, err := scanFile(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		files = append(files, file)
+	}
+	return files, total, rows.Err()
 }

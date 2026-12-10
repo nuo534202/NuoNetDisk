@@ -230,6 +230,34 @@ export interface FileVersion {
   is_current: boolean;
 }
 
+export type MediaType = "image" | "video" | "audio";
+
+export interface UploadRequest {
+  id: string;
+  title: string;
+  description: string;
+  token: string;
+  destination_folder_id: string | null;
+  requires_password: boolean;
+  expires_at: string | null;
+  max_uses: number | null;
+  use_count: number;
+  remaining_uses: number | null;
+  max_file_size: number;
+  is_revoked: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicUploadRequest {
+  title: string;
+  description: string;
+  requires_password: boolean;
+  expires_at: string | null;
+  remaining_uses: number | null;
+  max_file_size: number;
+}
+
 export interface DriveShortcut {
   id: string;
   resource_type: BatchItemType;
@@ -241,7 +269,7 @@ export interface DriveShortcut {
 export interface ActivityEntry {
   id: string;
   action: string;
-  resource_type: BatchItemType | "selection";
+  resource_type: BatchItemType | "selection" | "share" | "upload_request";
   resource_id?: string;
   resource_name?: string;
   owner_email?: string;
