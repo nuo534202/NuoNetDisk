@@ -908,6 +908,9 @@ export default function DashboardPage() {
           >
             Requests
           </Link>
+          <Link to="/team-spaces" className={styles.recycleBinBtn}>
+            Teams
+          </Link>
           <Link to="/activity" className={styles.recycleBinBtn}>
             Activity
           </Link>

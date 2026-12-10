@@ -63,6 +63,7 @@ func main() {
 	favoritesRepo := repository.NewFavoritesRepository(dbPool)
 	recycleRepo := repository.NewRecycleBinRepository(dbPool)
 	uploadRequestRepo := repository.NewUploadRequestRepository(dbPool)
+	teamRepo := repository.NewTeamRepository(dbPool)
 	authService := service.NewAuthService(userRepo, refreshTokenRepo, jwtService, refreshSvc, cfg.JWTAccessExpiry, cfg.JWTRefreshExpiry, cfg.AdminEmail, cfg.AdminPassword)
 	if err := authService.SeedAdmin(context.Background()); err != nil {
 		log.Fatalf("failed to seed admin user: %v", err)
@@ -76,6 +77,9 @@ func main() {
 	recycleBinService := service.NewRecycleBinService(fileRepo, folderRepo, recycleRepo, storageRepo, minioStorage, cfg.RecycleBinExpiry)
 	uploadRequestService := service.NewUploadRequestService(
 		uploadRequestRepo, folderRepo, activityRepo, cfg.MaxUploadSize, cfg.MaxShareTTL,
+	)
+	teamService := service.NewTeamService(
+		teamRepo, userRepo, fileRepo, folderRepo, fileService, folderService, activityRepo,
 	)
 	webDAVService := service.NewWebDAVService(
 		fileService, folderService, fileRepo, folderRepo, minioStorage, cfg.MaxUploadSize,
@@ -97,6 +101,7 @@ func main() {
 	uploadRequestHandler := handler.NewUploadRequestHandler(uploadRequestService, fileService, activityRepo)
 	mediaHandler := handler.NewMediaHandler(fileService)
 	webDAVHandler := handler.NewWebDAVHandler(authService, webDAVService, cfg.MaxUploadSize)
+	teamHandler := handler.NewTeamHandler(teamService, activityRepo)
 
 	r := gin.New()
 	middleware.Apply(r, jwtService, refreshTokenRepo, cfg.CORSAllowedOrigins, middleware.RateLimitConfig{
@@ -195,6 +200,37 @@ func main() {
 				batch.POST("/delete", batchHandler.Delete)
 				batch.POST("/move", batchHandler.Move)
 				batch.GET("/archive", batchHandler.Archive)
+			}
+
+			teamSpaces := nonAdmin.Group("/team-spaces")
+			{
+				teamSpaces.GET("", teamHandler.ListSpaces)
+				teamSpaces.POST("", teamHandler.CreateSpace)
+				teamSpaces.GET("/:spaceId", teamHandler.GetSpace)
+				teamSpaces.PATCH("/:spaceId", teamHandler.UpdateSpace)
+				teamSpaces.DELETE("/:spaceId", teamHandler.DeleteSpace)
+				teamSpaces.GET("/:spaceId/members", teamHandler.ListMembers)
+				teamSpaces.POST("/:spaceId/members", teamHandler.AddMember)
+				teamSpaces.PATCH("/:spaceId/members/:userId", teamHandler.UpdateMember)
+				teamSpaces.DELETE("/:spaceId/members/:userId", teamHandler.RemoveMember)
+				teamSpaces.POST("/:spaceId/leave", teamHandler.Leave)
+				teamSpaces.GET("/:spaceId/folders", teamHandler.ListFolders)
+				teamSpaces.POST("/:spaceId/folders", teamHandler.CreateFolder)
+				teamSpaces.PATCH("/:spaceId/folders/:folderId", teamHandler.UpdateFolder)
+				teamSpaces.DELETE("/:spaceId/folders/:folderId", teamHandler.DeleteFolder)
+				teamSpaces.GET("/:spaceId/folders/:folderId/permissions", teamHandler.GetFolderPermissions)
+				teamSpaces.PATCH("/:spaceId/folders/:folderId/permissions", teamHandler.SetFolderPermissions)
+				teamSpaces.GET("/:spaceId/files", teamHandler.ListFiles)
+				teamSpaces.POST("/:spaceId/files", teamHandler.UploadFile)
+				teamSpaces.GET("/:spaceId/files/:fileId", teamHandler.GetFile)
+				teamSpaces.PATCH("/:spaceId/files/:fileId", teamHandler.UpdateFile)
+				teamSpaces.DELETE("/:spaceId/files/:fileId", teamHandler.DeleteFile)
+				teamSpaces.GET("/:spaceId/files/:fileId/download", teamHandler.DownloadFile)
+				teamSpaces.GET("/:spaceId/files/:fileId/preview", teamHandler.PreviewFile)
+				teamSpaces.GET("/:spaceId/files/:fileId/versions", teamHandler.ListVersions)
+				teamSpaces.POST("/:spaceId/files/:fileId/versions", teamHandler.UploadVersion)
+				teamSpaces.GET("/:spaceId/files/:fileId/versions/:version/download", teamHandler.DownloadVersion)
+				teamSpaces.POST("/:spaceId/files/:fileId/versions/:version/restore", teamHandler.RestoreVersion)
 			}
 
 			recycleBin := nonAdmin.Group("/recycle-bin")

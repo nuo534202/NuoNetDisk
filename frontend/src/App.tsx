@@ -20,6 +20,11 @@ import FileVersionsPage from "./pages/FileVersionsPage";
 import SecurityPage from "./pages/SecurityPage";
 import MediaLibraryPage from "./pages/MediaLibraryPage";
 import UploadRequestsPage from "./pages/UploadRequestsPage";
+import TeamSpacesPage from "./pages/TeamSpacesPage";
+import TeamSpacePage from "./pages/TeamSpacePage";
+import TeamMembersPage from "./pages/TeamMembersPage";
+import TeamFolderPermissionsPage from "./pages/TeamFolderPermissionsPage";
+import TeamFileVersionsPage from "./pages/TeamFileVersionsPage";
 import PublicRequestPage from "./pages/PublicRequestPage";
 import OfflinePage from "./pages/OfflinePage";
 import PWAInstallPrompt from "./components/PWAInstallPrompt";
@@ -259,6 +264,46 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <UploadRequestsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces"
+        element={
+          <ProtectedRoute>
+            <TeamSpacesPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId"
+        element={
+          <ProtectedRoute>
+            <TeamSpacePage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId/members"
+        element={
+          <ProtectedRoute>
+            <TeamMembersPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId/folders/:folderId/permissions"
+        element={
+          <ProtectedRoute>
+            <TeamFolderPermissionsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId/files/:fileId/versions"
+        element={
+          <ProtectedRoute>
+            <TeamFileVersionsPage />
           </ProtectedRoute>
         }
       />

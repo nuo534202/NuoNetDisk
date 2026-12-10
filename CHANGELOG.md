@@ -18,6 +18,8 @@
 - Media library with image, video, and audio browsing plus byte-range support for seeking without full-file re-downloads.
 - PWA support: web manifest, offline app shell, install prompt, safe-area handling, and mobile-first touch targets.
 - WebDAV access for non-admin users with streaming uploads, quota reservations, version-preserving overwrites, recycle-bin deletes, move/rename, and single-file copy.
+- Team spaces with owner, editor, and viewer roles; owner-managed membership; shared folder trees; team file versions; and space deletion through the owner's recycle bin.
+- Explicit folder permission inheritance: team folders inherit the space role by default, while non-root folders can define member overrides that apply to their descendants.
 
 ### Security
 
@@ -31,6 +33,8 @@
 - Download and preview filenames use RFC 5987-safe `Content-Disposition` headers.
 - Public request uploads require a known body length, enforce request and account limits before reading, use opaque object keys, and release claimed request uses on failure.
 - WebDAV Basic authentication is restricted to non-admin users and verifies declared PUT body lengths before committing metadata.
+- Every team read and write resolves membership plus the nearest non-inheriting folder permission before accessing metadata or object storage.
+- Removing a team member also removes that member's folder permission overrides from the affected team space.
 
 ### Infrastructure
 
@@ -38,6 +42,7 @@
 - Added an opt-in PostgreSQL integration test for the search SQL (`E2E_DATABASE_URL`).
 - Added an opt-in PostgreSQL integration test covering quota reservations, version restore, favorites, recycle-bin restore and purge, activity records, and refresh-token session rotation (`E2E_DATABASE_URL`).
 - Added an opt-in PostgreSQL integration test covering file requests, media filtering, and WebDAV path operations (`E2E_DATABASE_URL`).
+- Added an opt-in PostgreSQL integration test covering team membership, effective folder permissions, cross-account isolation, team quota ownership, version restore, and team-space deletion (`E2E_DATABASE_URL`).
 
 ## v0.1.0 (2026-06-17)
 

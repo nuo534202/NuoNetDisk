@@ -21,26 +21,29 @@ func NewFolderRepository(pool *pgxpool.Pool) *FolderRepository {
 
 func (r *FolderRepository) Insert(ctx context.Context, folder *model.Folder) error {
 	query := `
-		INSERT INTO folders (user_id, name, parent_folder_id)
-		VALUES ($1, $2, $3)
+		INSERT INTO folders (user_id, name, parent_folder_id, space_id, is_team_root, inherit_permissions)
+		VALUES ($1, $2, $3, $4, $5, $6)
 		RETURNING id, version, created_at, updated_at`
 	return withUserWrite(ctx, r.pool, folder.UserID, func(tx pgx.Tx) error {
 		if err := requireLiveFolder(ctx, tx, folder.UserID, folder.ParentFolderID); err != nil {
 			return err
 		}
-		return writeConflict(tx.QueryRow(ctx, query, folder.UserID, folder.Name, folder.ParentFolderID).
+		return writeConflict(tx.QueryRow(ctx, query, folder.UserID, folder.Name, folder.ParentFolderID,
+			folder.SpaceID, folder.IsTeamRoot, folder.InheritPermissions).
 			Scan(&folder.ID, &folder.Version, &folder.CreatedAt, &folder.UpdatedAt))
 	})
 }
 
 func (r *FolderRepository) GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*model.Folder, error) {
 	query := `
-		SELECT id, user_id, name, parent_folder_id, is_deleted, deleted_at, version, created_at, updated_at,
- EXISTS (SELECT 1 FROM favorites s WHERE s.user_id = $2 AND s.folder_id = folders.id)
+		SELECT id, user_id, name, parent_folder_id, space_id, is_team_root, inherit_permissions,
+		       is_deleted, deleted_at, version, created_at, updated_at,
+		       EXISTS (SELECT 1 FROM favorites s WHERE s.user_id = $2 AND s.folder_id = folders.id)
 		FROM folders WHERE id = $1 AND user_id = $2`
 	folder := &model.Folder{}
 	err := r.pool.QueryRow(ctx, query, id, userID).
 		Scan(&folder.ID, &folder.UserID, &folder.Name, &folder.ParentFolderID,
+			&folder.SpaceID, &folder.IsTeamRoot, &folder.InheritPermissions,
 			&folder.IsDeleted, &folder.DeletedAt, &folder.Version, &folder.CreatedAt, &folder.UpdatedAt, &folder.IsFavorite)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

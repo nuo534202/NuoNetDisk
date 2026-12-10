@@ -181,6 +181,9 @@ func (s *FolderService) Update(ctx context.Context, folderID uuid.UUID, userID u
 	if folder.IsDeleted {
 		return nil, model.ErrNotFound
 	}
+	if folder.IsTeamRoot {
+		return nil, model.ErrInvalidInput
+	}
 
 	if parentFolderID.Valid {
 		folder.ParentFolderID = parentFolderID.UUID
@@ -208,6 +211,9 @@ func (s *FolderService) Delete(ctx context.Context, folderID uuid.UUID, userID u
 	}
 	if folder.IsDeleted {
 		return model.ErrNotFound
+	}
+	if folder.IsTeamRoot {
+		return model.ErrInvalidInput
 	}
 
 	return s.folderRepo.SoftDeleteCascade(ctx, folderID, userID)

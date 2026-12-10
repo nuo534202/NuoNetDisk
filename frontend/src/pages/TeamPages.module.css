@@ -1,0 +1,259 @@
+.page {
+  min-height: 100vh;
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-lg));
+  background: var(--canvas);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: 72px;
+  padding: calc(env(safe-area-inset-top) + var(--space-md)) var(--space-lg)
+    var(--space-sm);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.eyebrow {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.header h1 {
+  color: var(--ink);
+  font-size: 1.3rem;
+}
+
+.headerActions,
+.cardActions,
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.back,
+.cardTitle {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.panel,
+.card,
+.row {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+}
+
+.panel,
+.section {
+  margin: var(--space-md) var(--space-lg);
+}
+
+.panel {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+}
+
+.panel h2,
+.section h2 {
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+form {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+input,
+textarea,
+select {
+  min-height: 44px;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+button,
+.headerActions a,
+.cardActions a,
+.rowActions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 var(--space-md);
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+button[type="submit"] {
+  justify-self: start;
+}
+
+.danger {
+  background: var(--error);
+}
+
+.cardList,
+.rowList {
+  display: grid;
+  gap: var(--space-sm);
+  list-style: none;
+}
+
+.card,
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md);
+}
+
+.cardTitle {
+  font-size: 1rem;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.badge {
+  display: inline-block;
+  margin-top: var(--space-xs);
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: rgba(59, 130, 246, 0.12);
+  color: var(--brand-accent);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.empty,
+.error {
+  margin: var(--space-sm) 0;
+}
+
+.empty,
+.error {
+  color: var(--muted);
+}
+
+.error {
+  color: var(--error);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: var(--space-md) var(--space-lg);
+}
+
+.toolbarRight {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-left: auto;
+}
+
+.breadcrumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0 var(--space-lg);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.breadcrumbButton {
+  min-height: 44px;
+  padding: 0 0.5rem;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.breadcrumbCurrent {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.content {
+  display: grid;
+  gap: var(--space-sm);
+  margin: var(--space-md) var(--space-lg);
+}
+
+.fileInput {
+  display: none;
+}
+
+.progress {
+  width: 100%;
+  height: 8px;
+}
+
+.permissionLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  color: var(--ink);
+}
+
+@media (max-width: 700px) {
+  .header,
+  .card,
+  .row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .headerActions,
+  .cardActions,
+  .rowActions {
+    width: 100%;
+  }
+
+  .headerActions a,
+  .headerActions button,
+  .cardActions a,
+  .cardActions button,
+  .rowActions a,
+  .rowActions button,
+  .rowActions select {
+    flex: 1;
+  }
+
+  .panel,
+  .section,
+  .toolbar,
+  .breadcrumbs,
+  .content {
+    margin-right: var(--space-sm);
+    margin-left: var(--space-sm);
+  }
+}

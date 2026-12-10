@@ -269,12 +269,57 @@ export interface DriveShortcut {
 export interface ActivityEntry {
   id: string;
   action: string;
-  resource_type: BatchItemType | "selection" | "share" | "upload_request";
+  resource_type:
+    BatchItemType | "selection" | "share" | "upload_request" | "team_space";
   resource_id?: string;
   resource_name?: string;
   owner_email?: string;
   via_share: boolean;
   recorded_at: string;
+}
+
+export type TeamRole = "owner" | "editor" | "viewer";
+
+export interface TeamSpace {
+  id: string;
+  name: string;
+  description: string;
+  owner_user_id: string;
+  root_folder_id: string | null;
+  role: TeamRole;
+  is_deleted: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamMember {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: TeamRole;
+  is_owner: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamFolder {
+  id: string;
+  name: string;
+  parent_folder_id: string | null;
+  is_team_root: boolean;
+  inherit_permissions: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TeamFolderPermissionMember {
+  user_id: string;
+  role: Exclude<TeamRole, "owner">;
+}
+
+export interface TeamFolderPermissions {
+  inherit_permissions: boolean;
+  members: TeamFolderPermissionMember[];
 }
 
 export interface LoginSession {

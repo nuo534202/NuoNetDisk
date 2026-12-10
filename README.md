@@ -19,6 +19,8 @@ NuoNetDisk is a self-hosted cloud storage platform. Upload, organize, and share 
 - **Media library** — Browse all images, videos, and audio in one place. Range requests let media players seek without re-downloading whole files.
 - **PWA and mobile experience** — Install NuoNetDisk on a phone, use larger touch targets, and load the cached app shell offline.
 - **WebDAV** — Mount your drive from a desktop client using non-admin email and password credentials. Files stream through the same authorization, quota, version, and recycle-bin rules.
+- **Team spaces** — Create shared spaces with owner, editor, and viewer members. Team files use the owner's storage quota and keep the same streaming, version-history, preview, and recycle-bin guarantees.
+- **Folder permission inheritance** — Team folders inherit the space role by default. An owner can turn off inheritance on any non-root folder and grant explicit viewer or editor access; descendants use the nearest non-inheriting ancestor.
 - **Recycle bin** — Deleted files and folders are soft-deleted with automatic expiration. Restore them before permanent deletion. Object-storage cleanup is queued and retried if RustFS is temporarily unavailable.
 - **Account management** — Register with email and password and update your display name, bio, gender, and avatar.
 - **JWT authentication** — Login state persists with rotating access and refresh tokens. Access tokens are bound to a revocable login session.
@@ -102,6 +104,8 @@ The admin panel provides:
 13. Open **Requests** to create a public upload link, set its password, expiry, use limit, and maximum file size, then share it with a visitor.
 14. A visitor opens the `/r/<request-token>` link, enters the request password if required, and uploads a file into your chosen destination.
 15. Install the site as a PWA from your mobile browser's install prompt for a standalone app shell.
+16. Open **Teams** to create a team space, invite members as viewers or editors, and upload files into a shared folder tree.
+17. As a team owner, choose **Permissions** on a non-root team folder to inherit the space role or set explicit member overrides.
 
 ## WebDAV
 
@@ -146,13 +150,15 @@ Default credentials and ports are set in `.env.example`. Change these before any
 - File-request links are revocable, expirable, password-protectable, use-limited, and enforce a hard body size before reading the upload.
 - Public request passwords are sent in a header, not a URL, and request tokens are random 256-bit capability values.
 - WebDAV requires Basic authentication for a non-admin account and is scoped to that user's drive.
+- Team resources enforce membership and effective folder permission on every read and write path; outsiders receive the same not-found response as nonexistent resources.
+- Team folders use explicit inheritance: the effective role comes from the nearest non-inheriting ancestor, or the space membership when every ancestor inherits.
 - Nginx access logs omit query strings, so bearer tokens passed by download links are not recorded.
 
 ## Architecture overview
 
 NuoNetDisk uses three storage layers that work together:
 
-- **PostgreSQL** — Stores metadata: users, files, folders, shares, recycle bin state.
+- **PostgreSQL** — Stores metadata: users, files, folders, shares, requests, team spaces, members, folder permission overrides, and recycle-bin state.
 - **RustFS** — Stores the actual file objects (S3-compatible, MinIO-API-compatible).
 - **Backend (Go/Gin)** — REST API that mediates between the frontend, database, and object storage.
 

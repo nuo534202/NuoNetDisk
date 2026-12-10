@@ -2,7 +2,7 @@ openapi: "3.0.3"
 info:
   title: NuoNetDisk API
   description: Self-hosted cloud storage API
-  version: "0.3.0"
+  version: "0.4.0"
   contact:
     name: NuoNetDisk Team
 
@@ -21,93 +21,93 @@ components:
     PageOffset:
       name: offset
       in: query
-      schema: {type: integer, minimum: 0, default: 0}
+      schema: { type: integer, minimum: 0, default: 0 }
     PageLimit:
       name: limit
       in: query
-      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
     FileID:
       name: fileId
       in: path
       required: true
-      schema: {type: string, format: uuid}
+      schema: { type: string, format: uuid }
     FileVersionNumber:
       name: version
       in: path
       required: true
-      schema: {type: integer, minimum: 1}
+      schema: { type: integer, minimum: 1 }
     FavoriteResourceType:
       name: resourceType
       in: path
       required: true
-      schema: {type: string, enum: [file, folder]}
+      schema: { type: string, enum: [file, folder] }
     FavoriteResourceId:
       name: resourceId
       in: path
       required: true
-      schema: {type: string, format: uuid}
+      schema: { type: string, format: uuid }
     QuotaUserId:
       name: userId
       in: path
       required: true
-      schema: {type: string, format: uuid}
+      schema: { type: string, format: uuid }
     SessionId:
       name: sessionId
       in: path
       required: true
-      schema: {type: string, format: uuid}
+      schema: { type: string, format: uuid }
     UploadName:
       name: name
       in: query
       description: File name for an application/octet-stream upload.
-      schema: {type: string, maxLength: 255}
+      schema: { type: string, maxLength: 255 }
     UploadFolder:
       name: parent_folder_id
       in: query
       description: Destination folder for an application/octet-stream upload. Omit for root.
-      schema: {type: string, format: uuid}
+      schema: { type: string, format: uuid }
 
   responses:
     InvalidInput:
       description: Invalid input
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     AuthenticationRequired:
       description: Authentication required or session revoked
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     Forbidden:
       description: Operation not allowed for this account
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     ResourceNotFound:
       description: Resource not found
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     UploadTooLarge:
       description: File exceeds the maximum upload size
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     LengthRequired:
       description: The request body length is required for binary uploads
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     WriteConflict:
       description: The request conflicts with the current resource state
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     QuotaExceeded:
       description: The upload exceeds the account storage quota
       content:
         application/json:
-          schema: {$ref: "#/components/schemas/ErrorResponse"}
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
     DeletionPending:
       description: Metadata removed and object cleanup queued for retry
       content:
@@ -116,82 +116,133 @@ components:
             type: object
             required: [pending]
             properties:
-              pending: {type: boolean, enum: [true]}
+              pending: { type: boolean, enum: [true] }
 
   schemas:
     StorageUsage:
       type: object
-      required: [used_bytes, active_bytes, history_bytes, trash_bytes, pending_bytes, quota_bytes]
+      required:
+        [
+          used_bytes,
+          active_bytes,
+          history_bytes,
+          trash_bytes,
+          pending_bytes,
+          quota_bytes,
+        ]
       properties:
-        used_bytes: {type: integer, format: int64}
-        active_bytes: {type: integer, format: int64}
-        history_bytes: {type: integer, format: int64}
-        trash_bytes: {type: integer, format: int64}
-        pending_bytes: {type: integer, format: int64}
-        quota_bytes: {type: integer, format: int64, nullable: true}
+        used_bytes: { type: integer, format: int64 }
+        active_bytes: { type: integer, format: int64 }
+        history_bytes: { type: integer, format: int64 }
+        trash_bytes: { type: integer, format: int64 }
+        pending_bytes: { type: integer, format: int64 }
+        quota_bytes: { type: integer, format: int64, nullable: true }
       description: Usage includes live files, history, trash with its versions, and reservations or objects pending cleanup. A null quota means unlimited.
 
     StorageQuotaRequest:
       type: object
       required: [quota_bytes]
       properties:
-        quota_bytes: {type: integer, format: int64, minimum: 0, maximum: 9007199254740991, nullable: true}
+        quota_bytes:
+          {
+            type: integer,
+            format: int64,
+            minimum: 0,
+            maximum: 9007199254740991,
+            nullable: true,
+          }
 
     FileVersion:
       type: object
       required: [number, size, mime_type, sha256_hash, created_at, is_current]
       properties:
-        number: {type: integer, minimum: 1}
-        size: {type: integer, format: int64}
-        mime_type: {type: string}
-        sha256_hash: {type: string}
-        created_at: {type: string, format: date-time}
-        is_current: {type: boolean}
+        number: { type: integer, minimum: 1 }
+        size: { type: integer, format: int64 }
+        mime_type: { type: string }
+        sha256_hash: { type: string }
+        created_at: { type: string, format: date-time }
+        is_current: { type: boolean }
 
     DriveShortcut:
       type: object
       required: [id, resource_type, name, location, recorded_at]
       properties:
-        id: {type: string, format: uuid}
-        resource_type: {type: string, enum: [file, folder]}
-        name: {type: string}
+        id: { type: string, format: uuid }
+        resource_type: { type: string, enum: [file, folder] }
+        name: { type: string }
         location:
           type: string
           description: Slash-separated parent folder path, empty for root.
-        recorded_at: {type: string, format: date-time}
+        recorded_at: { type: string, format: date-time }
 
     DriveActivity:
       type: object
       required: [id, action, resource_type, recorded_at]
       properties:
-        id: {type: string}
+        id: { type: string }
         action:
           type: string
-          enum: [upload, download, preview, move, rename, create, delete, restore, purge, share, revoke, archive, version_upload, version_download, version_restore, request_create, request_revoke, request_upload]
-        resource_type: {type: string, enum: [file, folder, share, selection, upload_request]}
-        resource_id: {type: string, format: uuid}
-        resource_name: {type: string}
-        owner_email: {type: string, format: email}
-        via_share: {type: boolean}
-        recorded_at: {type: string, format: date-time}
+          enum:
+            [
+              upload,
+              download,
+              preview,
+              move,
+              rename,
+              create,
+              delete,
+              restore,
+              purge,
+              share,
+              revoke,
+              archive,
+              version_upload,
+              version_download,
+              version_restore,
+              request_create,
+              request_revoke,
+              request_upload,
+              space_create,
+              space_update,
+              space_delete,
+              member_add,
+              member_update,
+              member_remove,
+              team_folder_permissions,
+              team_upload,
+              team_download,
+              team_preview,
+              team_version_download,
+            ]
+        resource_type:
+          {
+            type: string,
+            enum: [file, folder, share, selection, upload_request, team_space],
+          }
+        resource_id: { type: string, format: uuid }
+        resource_name: { type: string }
+        owner_email: { type: string, format: email }
+        via_share: { type: boolean }
+        recorded_at: { type: string, format: date-time }
       description: The personal view includes resource details. The administrator view identifies the account without returning private resource names or identifiers.
 
     LoginSession:
       type: object
-      required: [id, device, created_at, last_refreshed_at, expires_at, is_current]
+      required:
+        [id, device, created_at, last_refreshed_at, expires_at, is_current]
       properties:
-        id: {type: string, format: uuid}
-        device: {type: string}
-        created_at: {type: string, format: date-time}
-        last_refreshed_at: {type: string, format: date-time}
-        expires_at: {type: string, format: date-time}
-        is_current: {type: boolean}
+        id: { type: string, format: uuid }
+        device: { type: string }
+        created_at: { type: string, format: date-time }
+        last_refreshed_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        is_current: { type: boolean }
 
     ChangePasswordRequest:
       type: object
       required: [current_password, new_password]
       properties:
-        current_password: {type: string, format: password, maxLength: 72}
+        current_password: { type: string, format: password, maxLength: 72 }
         new_password:
           type: string
           format: password
@@ -207,7 +258,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/FileVersion"
-        has_more: {type: boolean}
+        has_more: { type: boolean }
 
     DriveShortcutPage:
       type: object
@@ -217,7 +268,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DriveShortcut"
-        has_more: {type: boolean}
+        has_more: { type: boolean }
 
     DriveActivityPage:
       type: object
@@ -227,26 +278,38 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DriveActivity"
-        has_more: {type: boolean}
+        has_more: { type: boolean }
 
     UploadRequest:
       type: object
-      required: [id, title, description, token, requires_password, use_count, max_file_size, is_revoked, created_at, updated_at]
+      required:
+        [
+          id,
+          title,
+          description,
+          token,
+          requires_password,
+          use_count,
+          max_file_size,
+          is_revoked,
+          created_at,
+          updated_at,
+        ]
       properties:
-        id: {type: string, format: uuid}
-        title: {type: string, maxLength: 200}
-        description: {type: string, maxLength: 1000}
-        token: {type: string}
-        destination_folder_id: {type: string, format: uuid, nullable: true}
-        requires_password: {type: boolean}
-        expires_at: {type: string, format: date-time, nullable: true}
-        max_uses: {type: integer, minimum: 1, nullable: true}
-        use_count: {type: integer, minimum: 0}
-        remaining_uses: {type: integer, minimum: 0, nullable: true}
-        max_file_size: {type: integer, format: int64, minimum: 1}
-        is_revoked: {type: boolean}
-        created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
+        id: { type: string, format: uuid }
+        title: { type: string, maxLength: 200 }
+        description: { type: string, maxLength: 1000 }
+        token: { type: string }
+        destination_folder_id: { type: string, format: uuid, nullable: true }
+        requires_password: { type: boolean }
+        expires_at: { type: string, format: date-time, nullable: true }
+        max_uses: { type: integer, minimum: 1, nullable: true }
+        use_count: { type: integer, minimum: 0 }
+        remaining_uses: { type: integer, minimum: 0, nullable: true }
+        max_file_size: { type: integer, format: int64, minimum: 1 }
+        is_revoked: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
 
     UploadRequestPage:
       type: object
@@ -256,21 +319,21 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/UploadRequest"
-        total: {type: integer, minimum: 0}
-        offset: {type: integer, minimum: 0}
-        limit: {type: integer, minimum: 1, maximum: 100}
-        has_more: {type: boolean}
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        has_more: { type: boolean }
 
     UploadRequestPublic:
       type: object
       required: [title, description, requires_password, max_file_size]
       properties:
-        title: {type: string}
-        description: {type: string}
-        requires_password: {type: boolean}
-        expires_at: {type: string, format: date-time, nullable: true}
-        remaining_uses: {type: integer, minimum: 0, nullable: true}
-        max_file_size: {type: integer, format: int64, minimum: 1}
+        title: { type: string }
+        description: { type: string }
+        requires_password: { type: boolean }
+        expires_at: { type: string, format: date-time, nullable: true }
+        remaining_uses: { type: integer, minimum: 0, nullable: true }
+        max_file_size: { type: integer, format: int64, minimum: 1 }
 
     MediaFilePage:
       type: object
@@ -280,10 +343,138 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/File"
-        total: {type: integer, minimum: 0}
-        offset: {type: integer, minimum: 0}
-        limit: {type: integer, minimum: 1, maximum: 100}
-        has_more: {type: boolean}
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        has_more: { type: boolean }
+
+    TeamSpace:
+      type: object
+      required:
+        [
+          id,
+          name,
+          description,
+          owner_user_id,
+          root_folder_id,
+          role,
+          is_deleted,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 200 }
+        description: { type: string, maxLength: 1000 }
+        owner_user_id: { type: string, format: uuid }
+        root_folder_id: { type: string, format: uuid }
+        role: { type: string, enum: [owner, editor, viewer] }
+        is_deleted: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TeamSpacePage:
+      type: object
+      required: [items, total, offset, limit, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamSpace"
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        has_more: { type: boolean }
+
+    TeamMember:
+      type: object
+      required:
+        [user_id, email, display_name, role, is_owner, created_at, updated_at]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        role: { type: string, enum: [owner, editor, viewer] }
+        is_owner: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TeamMemberPage:
+      type: object
+      required: [items, total, offset, limit, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMember"
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        has_more: { type: boolean }
+
+    TeamFolder:
+      type: object
+      required:
+        [
+          id,
+          name,
+          parent_folder_id,
+          is_team_root,
+          inherit_permissions,
+          created_at,
+          updated_at,
+        ]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        parent_folder_id: { type: string, format: uuid, nullable: true }
+        is_team_root: { type: boolean }
+        inherit_permissions: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TeamFolderPage:
+      type: object
+      required: [items, total, offset, limit, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamFolder"
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        has_more: { type: boolean }
+
+    TeamFilePage:
+      type: object
+      required: [items, total, offset, limit, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/File"
+        total: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        has_more: { type: boolean }
+
+    TeamFolderPermissionMember:
+      type: object
+      required: [user_id, role]
+      properties:
+        user_id: { type: string, format: uuid }
+        role: { type: string, enum: [editor, viewer] }
+
+    TeamFolderPermissions:
+      type: object
+      required: [inherit_permissions, members]
+      properties:
+        inherit_permissions: { type: boolean }
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamFolderPermissionMember"
 
     ErrorResponse:
       type: object
@@ -1053,7 +1244,7 @@ paths:
           description: Avatar image
           content:
             image/*:
-              schema: {type: string, format: binary}
+              schema: { type: string, format: binary }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "404":
@@ -1073,13 +1264,13 @@ paths:
               type: object
               required: [avatar]
               properties:
-                avatar: {type: string, format: binary}
+                avatar: { type: string, format: binary }
       responses:
         "200":
           description: Updated user profile
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/User"}
+              schema: { $ref: "#/components/schemas/User" }
         "400":
           $ref: "#/components/responses/InvalidInput"
         "401":
@@ -1157,7 +1348,7 @@ paths:
         required: true
         content:
           application/octet-stream:
-            schema: {type: string, format: binary}
+            schema: { type: string, format: binary }
           multipart/form-data:
             schema:
               type: object
@@ -2154,7 +2345,7 @@ paths:
         - name: confirm
           in: query
           required: true
-          schema: {type: string, enum: ["true"]}
+          schema: { type: string, enum: ["true"] }
         - name: fileId
           in: path
           required: true
@@ -2651,7 +2842,7 @@ paths:
         - name: confirm
           in: query
           required: true
-          schema: {type: string, enum: ["true"]}
+          schema: { type: string, enum: ["true"] }
         - name: folderId
           in: path
           required: true
@@ -2695,7 +2886,7 @@ paths:
           description: Favorites
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/DriveShortcutPage"}
+              schema: { $ref: "#/components/schemas/DriveShortcutPage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2754,7 +2945,7 @@ paths:
           description: Recent files
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/DriveShortcutPage"}
+              schema: { $ref: "#/components/schemas/DriveShortcutPage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2775,7 +2966,7 @@ paths:
           description: Activity
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/DriveActivityPage"}
+              schema: { $ref: "#/components/schemas/DriveActivityPage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2796,7 +2987,7 @@ paths:
           description: Activity without private resource details
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/DriveActivityPage"}
+              schema: { $ref: "#/components/schemas/DriveActivityPage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2816,7 +3007,7 @@ paths:
           description: Storage usage
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/StorageUsage"}
+              schema: { $ref: "#/components/schemas/StorageUsage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
 
@@ -2834,7 +3025,7 @@ paths:
           description: Storage usage
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/StorageUsage"}
+              schema: { $ref: "#/components/schemas/StorageUsage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2855,13 +3046,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/StorageQuotaRequest"}
+            schema: { $ref: "#/components/schemas/StorageQuotaRequest" }
       responses:
         "200":
           description: Updated storage quota
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/StorageUsage"}
+              schema: { $ref: "#/components/schemas/StorageUsage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2882,7 +3073,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/ChangePasswordRequest"}
+            schema: { $ref: "#/components/schemas/ChangePasswordRequest" }
       responses:
         "204":
           description: Password changed. Sign in again.
@@ -2907,7 +3098,11 @@ paths:
           description: Active sessions
           content:
             application/json:
-              schema: {type: array, items: {$ref: "#/components/schemas/LoginSession"}}
+              schema:
+                {
+                  type: array,
+                  items: { $ref: "#/components/schemas/LoginSession" },
+                }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
     delete:
@@ -2957,7 +3152,7 @@ paths:
           description: File versions
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/FileVersionPage"}
+              schema: { $ref: "#/components/schemas/FileVersionPage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -2977,13 +3172,13 @@ paths:
         required: true
         content:
           application/octet-stream:
-            schema: {type: string, format: binary}
+            schema: { type: string, format: binary }
       responses:
         "201":
           description: New file version
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/FileVersion"}
+              schema: { $ref: "#/components/schemas/FileVersion" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -3012,7 +3207,7 @@ paths:
           description: File content stream
           content:
             application/octet-stream:
-              schema: {type: string, format: binary}
+              schema: { type: string, format: binary }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -3036,7 +3231,7 @@ paths:
           description: Restored file version
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/FileVersion"}
+              schema: { $ref: "#/components/schemas/FileVersion" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -3054,7 +3249,7 @@ paths:
       parameters:
         - name: type
           in: query
-          schema: {type: string, enum: [image, video, audio]}
+          schema: { type: string, enum: [image, video, audio] }
         - $ref: "#/components/parameters/PageOffset"
         - $ref: "#/components/parameters/PageLimit"
       responses:
@@ -3062,7 +3257,7 @@ paths:
           description: Media files
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/MediaFilePage"}
+              schema: { $ref: "#/components/schemas/MediaFilePage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "400":
@@ -3083,7 +3278,7 @@ paths:
           description: Upload requests
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/UploadRequestPage"}
+              schema: { $ref: "#/components/schemas/UploadRequestPage" }
         "401":
           $ref: "#/components/responses/AuthenticationRequired"
         "403":
@@ -3102,19 +3297,20 @@ paths:
               type: object
               required: [title]
               properties:
-                title: {type: string, minLength: 1, maxLength: 200}
-                description: {type: string, maxLength: 1000}
-                password: {type: string, format: password, maxLength: 72}
-                destination_folder_id: {type: string, format: uuid, nullable: true}
-                expires_at: {type: string, format: date-time}
-                max_uses: {type: integer, minimum: 1, nullable: true}
-                max_file_size: {type: integer, format: int64, minimum: 1}
+                title: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, maxLength: 1000 }
+                password: { type: string, format: password, maxLength: 72 }
+                destination_folder_id:
+                  { type: string, format: uuid, nullable: true }
+                expires_at: { type: string, format: date-time }
+                max_uses: { type: integer, minimum: 1, nullable: true }
+                max_file_size: { type: integer, format: int64, minimum: 1 }
       responses:
         "201":
           description: Created upload request
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/UploadRequest"}
+              schema: { $ref: "#/components/schemas/UploadRequest" }
         "400":
           $ref: "#/components/responses/InvalidInput"
         "401":
@@ -3135,7 +3331,7 @@ paths:
         - name: requestId
           in: path
           required: true
-          schema: {type: string, format: uuid}
+          schema: { type: string, format: uuid }
       responses:
         "204":
           description: Upload request revoked
@@ -3158,13 +3354,13 @@ paths:
         - name: token
           in: path
           required: true
-          schema: {type: string}
+          schema: { type: string }
       responses:
         "200":
           description: Public upload request
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/UploadRequestPublic"}
+              schema: { $ref: "#/components/schemas/UploadRequestPublic" }
         "404":
           $ref: "#/components/responses/ResourceNotFound"
     post:
@@ -3176,23 +3372,23 @@ paths:
         - name: token
           in: path
           required: true
-          schema: {type: string}
+          schema: { type: string }
         - $ref: "#/components/parameters/UploadName"
         - name: X-Request-Password
           in: header
           required: false
-          schema: {type: string, format: password}
+          schema: { type: string, format: password }
       requestBody:
         required: true
         content:
           application/octet-stream:
-            schema: {type: string, format: binary}
+            schema: { type: string, format: binary }
       responses:
         "201":
           description: Uploaded file
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/File"}
+              schema: { $ref: "#/components/schemas/File" }
         "400":
           $ref: "#/components/responses/InvalidInput"
         "403":
@@ -3205,3 +3401,816 @@ paths:
           $ref: "#/components/responses/LengthRequired"
         "413":
           $ref: "#/components/responses/UploadTooLarge"
+
+  /team-spaces:
+    get:
+      tags: [Teams]
+      summary: List team spaces for the signed-in user
+      operationId: listTeamSpaces
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team spaces
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamSpacePage" }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [Teams]
+      summary: Create a team space and its root folder
+      operationId: createTeamSpace
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, maxLength: 1000 }
+      responses:
+        "201":
+          description: Created team space
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamSpace" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /team-spaces/{spaceId}:
+    get:
+      tags: [Teams]
+      summary: Get one team space
+      operationId: getTeamSpace
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Team space
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamSpace" }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    patch:
+      tags: [Teams]
+      summary: Update team space metadata
+      operationId: updateTeamSpace
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: string, maxLength: 1000 }
+      responses:
+        "200":
+          description: Updated team space
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamSpace" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    delete:
+      tags: [Teams]
+      summary: Soft-delete a team space and its folder tree
+      operationId: deleteTeamSpace
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Team space deleted
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/members:
+    get:
+      tags: [Teams]
+      summary: List team members
+      operationId: listTeamMembers
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team members
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamMemberPage" }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Teams]
+      summary: Add a team member
+      operationId: addTeamMember
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { type: string, enum: [editor, viewer] }
+      responses:
+        "201":
+          description: Added member
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamMember" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /team-spaces/{spaceId}/members/{userId}:
+    patch:
+      tags: [Teams]
+      summary: Change a member role
+      operationId: updateTeamMember
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [editor, viewer] }
+      responses:
+        "200":
+          description: Updated member
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamMember" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    delete:
+      tags: [Teams]
+      summary: Remove a member
+      operationId: removeTeamMember
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Member removed
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/leave:
+    post:
+      tags: [Teams]
+      summary: Leave a team space
+      operationId: leaveTeamSpace
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Left the team space
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/folders:
+    get:
+      tags: [Teams]
+      summary: List folders in a team folder
+      operationId: listTeamFolders
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: parent_id
+          in: query
+          schema: { type: string, format: uuid, nullable: true }
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team folders
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamFolderPage" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Teams]
+      summary: Create a team folder
+      operationId: createTeamFolder
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 255 }
+                parent_folder_id: { type: string, format: uuid, nullable: true }
+      responses:
+        "201":
+          description: Created folder
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamFolder" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /team-spaces/{spaceId}/folders/{folderId}:
+    patch:
+      tags: [Teams]
+      summary: Rename or move a team folder
+      operationId: updateTeamFolder
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: folderId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 255 }
+                parent_folder_id: { type: string, format: uuid, nullable: true }
+      responses:
+        "200":
+          description: Updated folder
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamFolder" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+    delete:
+      tags: [Teams]
+      summary: Soft-delete a team folder and descendants
+      operationId: deleteTeamFolder
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: folderId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Folder deleted
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/folders/{folderId}/permissions:
+    get:
+      tags: [Teams]
+      summary: Get folder permission settings
+      operationId: getTeamFolderPermissions
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: folderId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Folder permission settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamFolderPermissions" }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    patch:
+      tags: [Teams]
+      summary: Set folder permission inheritance and overrides
+      operationId: updateTeamFolderPermissions
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: folderId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamFolderPermissions" }
+      responses:
+        "200":
+          description: Updated folder permission settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamFolderPermissions" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/files:
+    get:
+      tags: [Teams]
+      summary: List files in a team folder
+      operationId: listTeamFiles
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: parent_id
+          in: query
+          schema: { type: string, format: uuid, nullable: true }
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team files
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TeamFilePage" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Teams]
+      summary: Upload a file into a team folder
+      operationId: uploadTeamFile
+      description: Uses the space owner's storage quota and requires editor permission on the destination.
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/UploadName"
+        - name: parent_id
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: Uploaded team file
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/QuotaExceeded"
+        "411":
+          $ref: "#/components/responses/LengthRequired"
+        "413":
+          $ref: "#/components/responses/UploadTooLarge"
+
+  /team-spaces/{spaceId}/files/{fileId}:
+    get:
+      tags: [Teams]
+      summary: Get a team file
+      operationId: getTeamFile
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Team file
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    patch:
+      tags: [Teams]
+      summary: Rename or move a team file
+      operationId: updateTeamFile
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 255 }
+                parent_folder_id: { type: string, format: uuid, nullable: true }
+      responses:
+        "200":
+          description: Updated team file
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/File" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+    delete:
+      tags: [Teams]
+      summary: Soft-delete a team file
+      operationId: deleteTeamFile
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204":
+          description: Team file deleted
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/files/{fileId}/download:
+    get:
+      tags: [Teams]
+      summary: Download a team file
+      operationId: downloadTeamFile
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: File content stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/files/{fileId}/preview:
+    get:
+      tags: [Teams]
+      summary: Preview a team file
+      operationId: previewTeamFile
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: File preview stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/files/{fileId}/versions:
+    get:
+      tags: [Teams]
+      summary: List team file versions
+      operationId: listTeamFileVersions
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team file versions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileVersionPage" }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Teams]
+      summary: Upload a new team file version
+      operationId: uploadTeamFileVersion
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201":
+          description: New team file version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileVersion" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/QuotaExceeded"
+        "411":
+          $ref: "#/components/responses/LengthRequired"
+        "413":
+          $ref: "#/components/responses/UploadTooLarge"
+
+  /team-spaces/{spaceId}/files/{fileId}/versions/{version}/download:
+    get:
+      tags: [Teams]
+      summary: Download a team file version
+      operationId: downloadTeamFileVersion
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/FileVersionNumber"
+      responses:
+        "200":
+          description: Team file version stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/files/{fileId}/versions/{version}/restore:
+    post:
+      tags: [Teams]
+      summary: Restore a team file version
+      operationId: restoreTeamFileVersion
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/FileVersionNumber"
+      responses:
+        "200":
+          description: Restored team file version
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FileVersion" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
