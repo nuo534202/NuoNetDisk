@@ -2160,6 +2160,13 @@ paths:
           required: false
           schema:
             type: string
+        - name: folder_id
+          in: query
+          required: false
+          description: Folder within the shared tree. Defaults to the shared root folder.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: ZIP archive stream

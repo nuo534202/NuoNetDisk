@@ -331,10 +331,10 @@ func TestSharedFolderArchiveValidation(t *testing.T) {
 	root := newTestFolder("Archive", nil)
 	link := newTestShareLink(model.ResourceTypeFolder, root.ID, "")
 	links := &fakeShareLinkStore{link: link}
-	folders := &fakeShareFolderStore{folders: map[uuid.UUID]*model.Folder{root.ID: root}}
+	folders := &fakeShareFolderStore{folders: map[uuid.UUID]*model.Folder{root.ID: root}, isDescendant: map[string]bool{}}
 	svc := NewShareService(links, &fakeShareFileStore{}, folders, &fakeStorage{}, "test-secret", time.Hour)
 
-	userID, folderID, name, err := svc.GetSharedFolderForArchive(context.Background(), link.Token, "")
+	userID, folderID, name, err := svc.GetSharedFolderForArchive(context.Background(), link.Token, "", nil)
 	if err != nil {
 		t.Fatalf("GetSharedFolderForArchive failed: %v", err)
 	}
@@ -345,9 +345,29 @@ func TestSharedFolderArchiveValidation(t *testing.T) {
 		t.Errorf("archive should count one download, count = %d", link.DownloadCount)
 	}
 
+	child := newTestFolder("Nested", &root.ID)
+	outside := newTestFolder("Outside", nil)
+	folders.folders[child.ID] = child
+	folders.folders[outside.ID] = outside
+	folders.isDescendant[descendantKey(root.ID, child.ID)] = true
+
+	_, nestedID, nestedName, err := svc.GetSharedFolderForArchive(context.Background(), link.Token, "", &child.ID)
+	if err != nil {
+		t.Fatalf("GetSharedFolderForArchive nested failed: %v", err)
+	}
+	if nestedID != child.ID || nestedName != "Nested" {
+		t.Fatalf("unexpected nested archive target: %v %q", nestedID, nestedName)
+	}
+	if link.DownloadCount != 2 {
+		t.Errorf("nested archive should count another download, count = %d", link.DownloadCount)
+	}
+	if _, _, _, err := svc.GetSharedFolderForArchive(context.Background(), link.Token, "", &outside.ID); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("expected outside folder rejection, got %v", err)
+	}
+
 	fileLink := newTestShareLink(model.ResourceTypeFile, uuid.New(), "")
 	links.link = fileLink
-	if _, _, _, err := svc.GetSharedFolderForArchive(context.Background(), fileLink.Token, ""); !errors.Is(err, model.ErrInvalidInput) {
+	if _, _, _, err := svc.GetSharedFolderForArchive(context.Background(), fileLink.Token, "", nil); !errors.Is(err, model.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for file share, got %v", err)
 	}
 }

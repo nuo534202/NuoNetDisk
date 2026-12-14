@@ -346,21 +346,9 @@ func (s *ShareService) GetSharedView(ctx context.Context, token, access string, 
 		return view, nil
 	}
 
-	root, err := s.folderRepo.GetByID(ctx, link.ResourceID, link.UserID)
-	if err != nil || root.IsDeleted {
-		return nil, model.ErrNotFound
-	}
-
-	target := root
-	if folderID != nil && *folderID != root.ID {
-		target, err = s.folderRepo.GetByID(ctx, *folderID, link.UserID)
-		if err != nil || target.IsDeleted {
-			return nil, model.ErrNotFound
-		}
-		inside, err := s.folderRepo.IsDescendant(ctx, target.ID, root.ID, link.UserID)
-		if err != nil || !inside {
-			return nil, model.ErrNotFound
-		}
+	root, target, err := s.resolveSharedFolder(ctx, link, folderID)
+	if err != nil {
+		return nil, err
 	}
 
 	files, _, err := s.fileRepo.ListByFolder(ctx, link.UserID, &target.ID, 0, shareContentsLimit, "name", "asc")
@@ -511,8 +499,8 @@ func (s *ShareService) OpenSharedFile(ctx context.Context, token string, fileID 
 }
 
 // GetSharedFolderForArchive validates a folder share and returns the owner and
-// root folder so the caller can build a ZIP archive.
-func (s *ShareService) GetSharedFolderForArchive(ctx context.Context, token, access string) (uuid.UUID, uuid.UUID, string, error) {
+// requested folder within the shared tree so the caller can build a ZIP archive.
+func (s *ShareService) GetSharedFolderForArchive(ctx context.Context, token, access string, folderID *uuid.UUID) (uuid.UUID, uuid.UUID, string, error) {
 	link, err := s.GetByToken(ctx, token)
 	if err != nil {
 		return uuid.Nil, uuid.Nil, "", err
@@ -524,9 +512,9 @@ func (s *ShareService) GetSharedFolderForArchive(ctx context.Context, token, acc
 		return uuid.Nil, uuid.Nil, "", model.ErrInvalidInput
 	}
 
-	folder, err := s.folderRepo.GetByID(ctx, link.ResourceID, link.UserID)
-	if err != nil || folder.IsDeleted {
-		return uuid.Nil, uuid.Nil, "", model.ErrNotFound
+	_, folder, err := s.resolveSharedFolder(ctx, link, folderID)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, "", err
 	}
 
 	// A folder archive counts as one download against the share's cap.
@@ -538,6 +526,25 @@ func (s *ShareService) GetSharedFolderForArchive(ctx context.Context, token, acc
 	}
 
 	return link.UserID, folder.ID, folder.Name, nil
+}
+
+func (s *ShareService) resolveSharedFolder(ctx context.Context, link *model.ShareLink, folderID *uuid.UUID) (*model.Folder, *model.Folder, error) {
+	root, err := s.folderRepo.GetByID(ctx, link.ResourceID, link.UserID)
+	if err != nil || root.IsDeleted {
+		return nil, nil, model.ErrNotFound
+	}
+	if folderID == nil || *folderID == root.ID {
+		return root, root, nil
+	}
+	target, err := s.folderRepo.GetByID(ctx, *folderID, link.UserID)
+	if err != nil || target.IsDeleted {
+		return nil, nil, model.ErrNotFound
+	}
+	inside, err := s.folderRepo.IsDescendant(ctx, target.ID, root.ID, link.UserID)
+	if err != nil || !inside {
+		return nil, nil, model.ErrNotFound
+	}
+	return root, target, nil
 }
 
 func (s *ShareService) Revoke(ctx context.Context, shareID uuid.UUID, userID uuid.UUID) error {

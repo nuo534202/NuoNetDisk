@@ -34,11 +34,15 @@ export const shareService = {
     if (access) params.set("access", access);
     if (folderId) params.set("folder_id", folderId);
     const qs = params.toString();
-    return api.publicGet<SharedResourceResponse>(`${tokenPath(token)}${qs ? `?${qs}` : ""}`);
+    return api.publicGet<SharedResourceResponse>(
+      `${tokenPath(token)}${qs ? `?${qs}` : ""}`,
+    );
   },
 
   unlock: (token: string, password: string) =>
-    api.publicPost<UnlockShareResponse>(`${tokenPath(token)}/unlock`, { password }),
+    api.publicPost<UnlockShareResponse>(`${tokenPath(token)}/unlock`, {
+      password,
+    }),
 
   fileDownloadUrl: (token: string, fileId: string, access?: string | null) =>
     withAccess(apiUrl(`${tokenPath(token)}/files/${fileId}/download`), access),
@@ -46,8 +50,17 @@ export const shareService = {
   filePreviewUrl: (token: string, fileId: string, access?: string | null) =>
     withAccess(apiUrl(`${tokenPath(token)}/files/${fileId}/preview`), access),
 
-  archiveUrl: (token: string, access?: string | null) =>
-    withAccess(apiUrl(`${tokenPath(token)}/archive`), access),
+  archiveUrl: (
+    token: string,
+    access?: string | null,
+    folderId?: string | null,
+  ) => {
+    const params = new URLSearchParams();
+    if (access) params.set("access", access);
+    if (folderId) params.set("folder_id", folderId);
+    const query = params.toString();
+    return `${apiUrl(`${tokenPath(token)}/archive`)}${query ? `?${query}` : ""}`;
+  },
 
   pageUrl: (token: string) => `${window.location.origin}/s/${token}`,
 };

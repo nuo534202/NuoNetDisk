@@ -226,8 +226,17 @@ func (h *ShareHandler) openFile(c *gin.Context, countDownload bool) {
 
 func (h *ShareHandler) ArchiveFolder(c *gin.Context) {
 	token := c.Param("token")
+	var requestedFolderID *uuid.UUID
+	if value := c.Query("folder_id"); value != "" {
+		id, err := uuid.Parse(value)
+		if err != nil {
+			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid folder_id")
+			return
+		}
+		requestedFolderID = &id
+	}
 
-	userID, folderID, name, err := h.shareService.GetSharedFolderForArchive(c.Request.Context(), token, c.Query("access"))
+	userID, folderID, name, err := h.shareService.GetSharedFolderForArchive(c.Request.Context(), token, c.Query("access"), requestedFolderID)
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return

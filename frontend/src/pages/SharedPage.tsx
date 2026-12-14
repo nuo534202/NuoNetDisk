@@ -3,7 +3,12 @@ import { useParams } from "react-router-dom";
 import { shareService } from "../services/shares";
 import { SvgIcon } from "../components/icons";
 import { ICON_PATHS } from "../components/iconPaths";
-import { formatDate, formatSize, getExtension, getFileType } from "../utils/fileTypes";
+import {
+  formatDate,
+  formatSize,
+  getExtension,
+  getFileType,
+} from "../utils/fileTypes";
 import type { SharedFile, SharedResourceResponse } from "../types";
 import styles from "./SharedPage.module.css";
 
@@ -37,15 +42,20 @@ function clearStoredAccess(token: string) {
 
 function iconForFile(file: SharedFile): string {
   return (
-    ICON_PATHS[getFileType(getExtension(file.name)) as keyof typeof ICON_PATHS] ||
-    ICON_PATHS.generic
+    ICON_PATHS[
+      getFileType(getExtension(file.name)) as keyof typeof ICON_PATHS
+    ] || ICON_PATHS.generic
   );
 }
 
 export default function SharedPage() {
   const { token } = useParams<{ token: string }>();
-  const [access, setAccess] = useState<string | null>(() => (token ? readStoredAccess(token) : null));
-  const [currentFolderId, setCurrentFolderId] = useState<string | undefined>(undefined);
+  const [access, setAccess] = useState<string | null>(() =>
+    token ? readStoredAccess(token) : null,
+  );
+  const [currentFolderId, setCurrentFolderId] = useState<string | undefined>(
+    undefined,
+  );
   const [view, setView] = useState<SharedResourceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -73,11 +83,13 @@ export default function SharedPage() {
         })
         .catch(() => {
           setView(null);
-          setError("This share link is not available. It may have been revoked, expired, or reached its download limit.");
+          setError(
+            "This share link is not available. It may have been revoked, expired, or reached its download limit.",
+          );
         })
         .finally(() => setLoading(false));
     },
-    [token, access]
+    [token, access],
   );
 
   useEffect(() => {
@@ -133,7 +145,9 @@ export default function SharedPage() {
               <SvgIcon path={ICON_PATHS.lock} size={28} />
             </div>
             <h1 className={styles.title}>This share is protected</h1>
-            <p className={styles.subtitle}>Enter the password you received to open it.</p>
+            <p className={styles.subtitle}>
+              Enter the password you received to open it.
+            </p>
             <form className={styles.passwordForm} onSubmit={handleUnlock}>
               <input
                 className={styles.passwordInput}
@@ -144,7 +158,11 @@ export default function SharedPage() {
                 autoFocus
                 aria-label="Share password"
               />
-              <button className={styles.primaryBtn} type="submit" disabled={unlocking || !password}>
+              <button
+                className={styles.primaryBtn}
+                type="submit"
+                disabled={unlocking || !password}
+              >
                 {unlocking ? "Checking..." : "Open"}
               </button>
             </form>
@@ -159,7 +177,8 @@ export default function SharedPage() {
               <div className={styles.fileShareInfo}>
                 <h1 className={styles.title}>{resource.file.name}</h1>
                 <p className={styles.subtitle}>
-                  {formatSize(resource.file.size)} · Updated {formatDate(resource.file.updated_at)}
+                  {formatSize(resource.file.size)} · Updated{" "}
+                  {formatDate(resource.file.updated_at)}
                 </p>
               </div>
             </div>
@@ -168,14 +187,22 @@ export default function SharedPage() {
               {resource.file.mime_type.startsWith("image/") ? (
                 <img
                   className={styles.previewImage}
-                  src={shareService.filePreviewUrl(token!, resource.file.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token!,
+                    resource.file.id,
+                    access,
+                  )}
                   alt={resource.file.name}
                 />
               ) : resource.file.mime_type.startsWith("video/") ? (
                 <video
                   className={styles.previewMedia}
                   controls
-                  src={shareService.filePreviewUrl(token!, resource.file.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token!,
+                    resource.file.id,
+                    access,
+                  )}
                 >
                   Your browser does not support video preview.
                 </video>
@@ -183,7 +210,11 @@ export default function SharedPage() {
                 <audio
                   className={styles.previewAudio}
                   controls
-                  src={shareService.filePreviewUrl(token!, resource.file.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token!,
+                    resource.file.id,
+                    access,
+                  )}
                 >
                   Your browser does not support audio preview.
                 </audio>
@@ -191,7 +222,11 @@ export default function SharedPage() {
                 resource.file.mime_type.startsWith("text/") ? (
                 <iframe
                   className={styles.previewIframe}
-                  src={shareService.filePreviewUrl(token!, resource.file.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token!,
+                    resource.file.id,
+                    access,
+                  )}
                   title="File preview"
                 />
               ) : null}
@@ -200,7 +235,11 @@ export default function SharedPage() {
             <div className={styles.fileShareActions}>
               <a
                 className={styles.primaryBtn}
-                href={shareService.fileDownloadUrl(token!, resource.file.id, access)}
+                href={shareService.fileDownloadUrl(
+                  token!,
+                  resource.file.id,
+                  access,
+                )}
               >
                 Download file
               </a>
@@ -212,12 +251,14 @@ export default function SharedPage() {
               <div className={styles.folderInfo}>
                 <h1 className={styles.title}>{shareName}</h1>
                 <p className={styles.subtitle}>
-                  {resource.items?.length ?? 0} item{(resource.items?.length ?? 0) === 1 ? "" : "s"} in this folder
+                  {resource.items?.length ?? 0} item
+                  {(resource.items?.length ?? 0) === 1 ? "" : "s"} in this
+                  folder
                 </p>
               </div>
               <a
                 className={styles.secondaryBtn}
-                href={shareService.archiveUrl(token!, access)}
+                href={shareService.archiveUrl(token!, access, currentFolderId)}
               >
                 Download all
               </a>
@@ -232,7 +273,10 @@ export default function SharedPage() {
                     {isLast ? (
                       <span className={styles.crumbCurrent}>{crumb.name}</span>
                     ) : (
-                      <button className={styles.crumbLink} onClick={() => openFolder(crumb.id)}>
+                      <button
+                        className={styles.crumbLink}
+                        onClick={() => openFolder(crumb.id)}
+                      >
                         {crumb.name}
                       </button>
                     )}
@@ -273,10 +317,16 @@ export default function SharedPage() {
                       <SvgIcon path={iconForFile(item.file)} />
                     </span>
                     <span className={styles.rowName}>{item.file.name}</span>
-                    <span className={styles.rowMeta}>{formatSize(item.file.size)}</span>
+                    <span className={styles.rowMeta}>
+                      {formatSize(item.file.size)}
+                    </span>
                     <a
                       className={styles.rowAction}
-                      href={shareService.fileDownloadUrl(token!, item.file.id, access)}
+                      href={shareService.fileDownloadUrl(
+                        token!,
+                        item.file.id,
+                        access,
+                      )}
                       onClick={(event) => event.stopPropagation()}
                       title="Download"
                     >
@@ -290,26 +340,35 @@ export default function SharedPage() {
         ) : (
           <div className={styles.card}>
             <h1 className={styles.title}>Link unavailable</h1>
-            <p className={styles.error}>This shared resource could not be loaded.</p>
+            <p className={styles.error}>
+              This shared resource could not be loaded.
+            </p>
           </div>
         )}
       </main>
 
-      <footer className={styles.footer}>
-        Shared securely with NuoNetDisk
-      </footer>
+      <footer className={styles.footer}>Shared securely with NuoNetDisk</footer>
 
       {previewFile && token && (
         <div className={styles.dialog} onClick={() => setPreviewFile(null)}>
-          <div className={styles.previewCard} onClick={(event) => event.stopPropagation()}>
+          <div
+            className={styles.previewCard}
+            onClick={(event) => event.stopPropagation()}
+          >
             <div className={styles.previewHeader}>
               <div>
                 <h2 className={styles.previewTitle}>{previewFile.name}</h2>
-                <span className={styles.previewMeta}>{formatSize(previewFile.size)}</span>
+                <span className={styles.previewMeta}>
+                  {formatSize(previewFile.size)}
+                </span>
               </div>
               <a
                 className={styles.iconBtn}
-                href={shareService.fileDownloadUrl(token, previewFile.id, access)}
+                href={shareService.fileDownloadUrl(
+                  token,
+                  previewFile.id,
+                  access,
+                )}
                 title="Download"
               >
                 <SvgIcon path={ICON_PATHS.download} />
@@ -320,14 +379,22 @@ export default function SharedPage() {
               {previewFile.mime_type.startsWith("image/") ? (
                 <img
                   className={styles.previewImage}
-                  src={shareService.filePreviewUrl(token, previewFile.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token,
+                    previewFile.id,
+                    access,
+                  )}
                   alt={previewFile.name}
                 />
               ) : previewFile.mime_type.startsWith("video/") ? (
                 <video
                   className={styles.previewMedia}
                   controls
-                  src={shareService.filePreviewUrl(token, previewFile.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token,
+                    previewFile.id,
+                    access,
+                  )}
                 >
                   Your browser does not support video preview.
                 </video>
@@ -335,7 +402,11 @@ export default function SharedPage() {
                 <audio
                   className={styles.previewAudio}
                   controls
-                  src={shareService.filePreviewUrl(token, previewFile.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token,
+                    previewFile.id,
+                    access,
+                  )}
                 >
                   Your browser does not support audio preview.
                 </audio>
@@ -343,7 +414,11 @@ export default function SharedPage() {
                 previewFile.mime_type.startsWith("text/") ? (
                 <iframe
                   className={styles.previewIframe}
-                  src={shareService.filePreviewUrl(token, previewFile.id, access)}
+                  src={shareService.filePreviewUrl(
+                    token,
+                    previewFile.id,
+                    access,
+                  )}
                   title="File preview"
                 />
               ) : (
@@ -354,12 +429,19 @@ export default function SharedPage() {
             </div>
 
             <div className={styles.previewActions}>
-              <button className={styles.secondaryBtn} onClick={() => setPreviewFile(null)}>
+              <button
+                className={styles.secondaryBtn}
+                onClick={() => setPreviewFile(null)}
+              >
                 Close
               </button>
               <a
                 className={styles.primaryBtn}
-                href={shareService.fileDownloadUrl(token, previewFile.id, access)}
+                href={shareService.fileDownloadUrl(
+                  token,
+                  previewFile.id,
+                  access,
+                )}
               >
                 Download
               </a>
