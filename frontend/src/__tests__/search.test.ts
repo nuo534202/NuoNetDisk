@@ -7,6 +7,7 @@ describe("buildSearchQuery", () => {
       q: "annual report",
       type: "file",
       category: "document",
+      tag_id: "tag-1",
       size_min: 1024,
       size_max: 2048,
       updated_after: "2026-01-01T00:00:00Z",
@@ -20,6 +21,7 @@ describe("buildSearchQuery", () => {
     expect(params.get("q")).toBe("annual report");
     expect(params.get("type")).toBe("file");
     expect(params.get("category")).toBe("document");
+    expect(params.get("tag_id")).toBe("tag-1");
     expect(params.get("size_min")).toBe("1024");
     expect(params.get("size_max")).toBe("2048");
     expect(params.get("updated_after")).toBe("2026-01-01T00:00:00Z");

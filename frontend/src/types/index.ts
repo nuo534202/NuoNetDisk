@@ -339,3 +339,66 @@ export interface Page<T> {
   items: T[];
   has_more: boolean;
 }
+
+export type TagColor = "gray" | "blue" | "green" | "yellow" | "orange" | "red" | "purple" | "pink";
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: TagColor | string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SmartFilter {
+  id: string;
+  name: string;
+  q: string;
+  type: "all" | "file" | "folder";
+  category: string;
+  size_min: number | null;
+  size_max: number | null;
+  updated_within_days: number | null;
+  sort: "name" | "size" | "created_at" | "updated_at";
+  order: "asc" | "desc";
+  tag_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StorageCategoryInsight {
+  category: string;
+  count: number;
+  bytes: number;
+}
+
+export interface FolderStorageInsight {
+  id: string;
+  name: string;
+  path: string;
+  bytes: number;
+}
+
+export interface DuplicateFileInsight {
+  id: string;
+  name: string;
+  path: string;
+  size: number;
+  updated_at: string;
+}
+
+export interface DuplicateGroupInsight {
+  sha256_hash: string;
+  file_count: number;
+  bytes_per_file: number;
+  reclaimable_bytes: number;
+  files: DuplicateFileInsight[];
+}
+
+export interface StorageInsights {
+  usage: StorageUsage;
+  categories: StorageCategoryInsight[];
+  top_files: File[];
+  top_folders: FolderStorageInsight[];
+  duplicate_groups: DuplicateGroupInsight[];
+}

@@ -64,6 +64,8 @@ func main() {
 	recycleRepo := repository.NewRecycleBinRepository(dbPool)
 	uploadRequestRepo := repository.NewUploadRequestRepository(dbPool)
 	teamRepo := repository.NewTeamRepository(dbPool)
+	tagRepo := repository.NewTagRepository(dbPool)
+	smartFilterRepo := repository.NewSmartFilterRepository(dbPool)
 	authService := service.NewAuthService(userRepo, refreshTokenRepo, jwtService, refreshSvc, cfg.JWTAccessExpiry, cfg.JWTRefreshExpiry, cfg.AdminEmail, cfg.AdminPassword)
 	if err := authService.SeedAdmin(context.Background()); err != nil {
 		log.Fatalf("failed to seed admin user: %v", err)
@@ -78,6 +80,8 @@ func main() {
 	uploadRequestService := service.NewUploadRequestService(
 		uploadRequestRepo, folderRepo, activityRepo, cfg.MaxUploadSize, cfg.MaxShareTTL,
 	)
+	tagService := service.NewTagService(tagRepo)
+	smartFilterService := service.NewSmartFilterService(smartFilterRepo, tagRepo)
 	teamService := service.NewTeamService(
 		teamRepo, userRepo, fileRepo, folderRepo, searchRepo, fileService, folderService,
 		recycleBinService, shareService, activityRepo,
@@ -103,6 +107,8 @@ func main() {
 	mediaHandler := handler.NewMediaHandler(fileService)
 	webDAVHandler := handler.NewWebDAVHandler(authService, webDAVService, cfg.MaxUploadSize)
 	teamHandler := handler.NewTeamHandler(teamService, activityRepo)
+	tagHandler := handler.NewTagHandler(tagService)
+	smartFilterHandler := handler.NewSmartFilterHandler(smartFilterService)
 
 	r := gin.New()
 	middleware.Apply(r, jwtService, refreshTokenRepo, cfg.CORSAllowedOrigins, middleware.RateLimitConfig{
@@ -143,6 +149,21 @@ func main() {
 			nonAdmin.GET("/activity", activityHandler.List)
 			nonAdmin.GET("/recent", activityHandler.Recent)
 			nonAdmin.GET("/media", mediaHandler.List)
+			nonAdmin.GET("/storage/insights", storageHandler.Insights)
+			tags := nonAdmin.Group("/tags")
+			{
+				tags.GET("", tagHandler.List)
+				tags.POST("", tagHandler.Create)
+				tags.PATCH("/:tagId", tagHandler.Update)
+				tags.DELETE("/:tagId", tagHandler.Delete)
+			}
+			smartFilters := nonAdmin.Group("/smart-filters")
+			{
+				smartFilters.GET("", smartFilterHandler.List)
+				smartFilters.POST("", smartFilterHandler.Create)
+				smartFilters.PATCH("/:filterId", smartFilterHandler.Update)
+				smartFilters.DELETE("/:filterId", smartFilterHandler.Delete)
+			}
 			nonAdmin.GET("/favorites", activityHandler.Favorites)
 			nonAdmin.POST("/favorites/:resourceType/:resourceId", activityHandler.AddFavorite)
 			nonAdmin.DELETE("/favorites/:resourceType/:resourceId", activityHandler.RemoveFavorite)
@@ -165,6 +186,8 @@ func main() {
 				files.GET("/:fileId/preview", fileHandler.Preview)
 				files.PATCH("/:fileId", fileHandler.Update)
 				files.DELETE("/:fileId", fileHandler.Delete)
+				files.GET("/:fileId/tags", tagHandler.FileTags)
+				files.PUT("/:fileId/tags", tagHandler.SetFileTags)
 			}
 
 			folders := nonAdmin.Group("/folders")
@@ -177,6 +200,8 @@ func main() {
 				folders.GET("/:folderId/ancestors", folderHandler.GetAncestors)
 				folders.PATCH("/:folderId", folderHandler.Update)
 				folders.DELETE("/:folderId", folderHandler.Delete)
+				folders.GET("/:folderId/tags", tagHandler.FolderTags)
+				folders.PUT("/:folderId/tags", tagHandler.SetFolderTags)
 			}
 
 			shares := nonAdmin.Group("/shares")

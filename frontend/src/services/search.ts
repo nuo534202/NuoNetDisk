@@ -5,6 +5,7 @@ export interface SearchParams {
   q?: string;
   type?: "all" | "file" | "folder";
   category?: "image" | "video" | "audio" | "document" | "archive" | "other" | "";
+  tag_id?: string;
   size_min?: number;
   size_max?: number;
   updated_after?: string;
@@ -21,6 +22,7 @@ export function buildSearchQuery(params: SearchParams): string {
   if (params.q) query.set("q", params.q);
   if (params.type && params.type !== "all") query.set("type", params.type);
   if (params.category) query.set("category", params.category);
+  if (params.tag_id) query.set("tag_id", params.tag_id);
   if (params.size_min !== undefined) query.set("size_min", String(params.size_min));
   if (params.size_max !== undefined) query.set("size_max", String(params.size_max));
   if (params.updated_after) query.set("updated_after", params.updated_after);

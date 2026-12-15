@@ -24,4 +24,5 @@ export const ICON_PATHS = {
   check: "M4 10l4 4 8-8",
   lock: "rect:5 9 10 8 1|M7.5 9V6.5a2.5 2.5 0 0 1 5 0V9",
   link: "M8 12l4-4|M7.5 6.5l1-1a3 3 0 0 1 4.2 4.2l-1 1|M12.5 13.5l-1 1a3 3 0 0 1-4.2-4.2l1-1",
+  tag: "M3.5 3.5h6.2l6.8 6.8-6.2 6.2-6.8-6.8V3.5z|circle:7 7 1",
 } as const;

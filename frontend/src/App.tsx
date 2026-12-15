@@ -19,6 +19,7 @@ import DriveShortcutsPage from "./pages/DriveShortcutsPage";
 import FileVersionsPage from "./pages/FileVersionsPage";
 import SecurityPage from "./pages/SecurityPage";
 import MediaLibraryPage from "./pages/MediaLibraryPage";
+import StorageInsightsPage from "./pages/StorageInsightsPage";
 import UploadRequestsPage from "./pages/UploadRequestsPage";
 import TeamSpacesPage from "./pages/TeamSpacesPage";
 import TeamSpacePage from "./pages/TeamSpacePage";
@@ -259,6 +260,14 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <MediaLibraryPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/storage-insights"
+        element={
+          <ProtectedRoute>
+            <StorageInsightsPage />
           </ProtectedRoute>
         }
       />

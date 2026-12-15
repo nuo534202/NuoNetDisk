@@ -13,6 +13,7 @@ function makeItem(id: string, status: UploadStatus = "queued"): UploadQueueItem 
     name: `${id}.txt`,
     size: 7,
     parentFolderId: "folder-1",
+    conflict: "rename",
     progress: 0,
     status,
   };

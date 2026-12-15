@@ -103,3 +103,16 @@ func pageResponse[T any](c *gin.Context, items []T, limit int) {
 	}
 	httputil.RespondJSON(c, http.StatusOK, gin.H{"items": items, "has_more": hasMore})
 }
+
+func (h *StorageHandler) Insights(c *gin.Context) {
+	id := getUserID(c)
+	if id == nil {
+		return
+	}
+	result, err := h.storage.Insights(c.Request.Context(), *id)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, result)
+}

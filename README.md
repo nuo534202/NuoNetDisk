@@ -7,7 +7,10 @@ NuoNetDisk is a self-hosted cloud storage platform. Upload, organize, and share 
 - **File management** — Upload, download, rename, and organize files in a folder hierarchy.
 - **Folder navigation** — Create folders, drill into subdirectories, and navigate with breadcrumb trails.
 - **Upload queue** — Select multiple files at once and watch each upload's progress; cancel and retry individual uploads.
+- **Flexible uploads** — Drag and drop files onto the dashboard, upload an entire browser folder with its directory structure, and choose how filename conflicts are handled: keep both, replace, skip, or stop with an error.
 - **Global search** — Search names across the entire drive and filter by type, category, size, and modified date.
+- **Tags and smart filters** — Apply reusable tags to files and folders, filter search by tag, and save the current search criteria as a smart filter for later use.
+- **Storage insights** — Review usage by file type, find the largest files and folders, and identify duplicate files with reclaimable space.
 - **Batch operations** — Select multiple files and folders to move, delete, or download as a single ZIP archive.
 - **Share links 2.0** — Create share links for files or folders with expiry, an optional password, and an optional download limit. The share page supports folder browsing, previews, file downloads, and downloading the whole folder as ZIP. Manage and revoke links from the Shares page.
 - **Favorites and recent files** — Star files or folders for quick access and reopen files you recently uploaded, downloaded, or previewed.
@@ -110,6 +113,11 @@ The admin panel provides:
 16. Open **Teams** to create a team space, invite members as viewers or editors, and upload files into a shared folder tree.
 17. As a team owner, choose **Permissions** on a non-root team folder to inherit the space role or set explicit member overrides.
 18. Use **Search this team space**, **Media**, **Recycle bin**, and **Shares** inside a team space to manage team content without leaving the team workflow.
+19. Drag files onto the main file area or choose **Upload Folder** to recreate and upload a browser folder tree.
+20. Use the **Conflicts** selector before uploading to keep both copies, replace the existing file, skip duplicates, or stop with an error.
+21. Use the **Tags** action on any file or folder to create, assign, or remove tags. Filter search results by tag from the search panel.
+22. In the search panel, choose filters and select **Save filter** to reuse them later from **Saved filters**.
+23. Open **Insights** from the dashboard toolbar to review storage usage, file-type breakdown, largest items, and duplicate files.
 
 ## WebDAV
 
@@ -158,13 +166,14 @@ Default credentials and ports are set in `.env.example`. Change these before any
 - Team folders use explicit inheritance: the effective role comes from the nearest non-inheriting ancestor, or the space membership when every ancestor inherits.
 - Team search and media queries are filtered against the caller's effective folder permissions before metadata is returned.
 - Team share management and permanent deletion are restricted to the space owner; editors can restore deleted team items but cannot purge them.
+- Upload conflict checks, tags, smart filters, and storage insights are scoped to the authenticated user.
 - Nginx access logs omit query strings, so bearer tokens passed by download links are not recorded.
 
 ## Architecture overview
 
 NuoNetDisk uses three storage layers that work together:
 
-- **PostgreSQL** — Stores metadata: users, files, folders, shares, requests, team spaces, members, folder permission overrides, and recycle-bin state.
+- **PostgreSQL** — Stores metadata: users, files, folders, shares, requests, tags, smart filters, team spaces, members, folder permission overrides, and recycle-bin state.
 - **RustFS** — Stores the actual file objects (S3-compatible, MinIO-API-compatible).
 - **Backend (Go/Gin)** — REST API that mediates between the frontend, database, and object storage.
 

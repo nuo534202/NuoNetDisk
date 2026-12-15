@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 
 	"github.com/nuonuo/nuonetdisk/internal/service"
 	"github.com/nuonuo/nuonetdisk/pkg/httputil"
@@ -54,6 +55,14 @@ func parseSearchInput(c *gin.Context) (service.SearchInput, bool) {
 			return input, false
 		}
 		input.UpdatedAfter = &parsed
+	}
+	if value := c.Query("tag_id"); value != "" {
+		id, err := uuid.Parse(value)
+		if err != nil || id == uuid.Nil {
+			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid tag_id")
+			return input, false
+		}
+		input.TagID = &id
 	}
 	if value := c.Query("updated_before"); value != "" {
 		parsed, err := time.Parse(time.RFC3339, value)

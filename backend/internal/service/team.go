@@ -735,6 +735,7 @@ func (s *TeamService) Search(ctx context.Context, actor, spaceID uuid.UUID, inpu
 		UpdatedBefore: input.UpdatedBefore,
 		Sort:          input.Sort,
 		Order:         input.Order,
+		TagID:         input.TagID,
 		Offset:        input.Offset,
 		Limit:         input.Limit,
 	})

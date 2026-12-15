@@ -12,7 +12,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useAuth } from "../store/useAuth";
-import { fileService } from "../services/files";
+import { fileService, type UploadConflictStrategy } from "../services/files";
 import { folderService } from "../services/folders";
 import { driveService } from "../services/drive";
 import { shortcutPath } from "../utils/drivePath";
@@ -22,9 +22,11 @@ import { shareService } from "../services/shares";
 import { getAccessToken } from "../services/api";
 import { useUploadQueue } from "../hooks/useUploadQueue";
 import SearchPanel from "../components/SearchPanel";
+import TagDialog from "../components/TagDialog";
 import UploadQueuePanel from "../components/UploadQueuePanel";
 import { SvgIcon } from "../components/icons";
 import { ICON_PATHS } from "../components/iconPaths";
+import { planFolderUploads } from "../utils/folderUpload";
 import {
   formatDate,
   formatSize,
@@ -74,7 +76,12 @@ export default function DashboardPage() {
   const [favoritePending, setFavoritePending] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
   const searchWrapRef = useRef<HTMLDivElement>(null);
+  const [uploadConflict, setUploadConflict] = useState<UploadConflictStrategy>("rename");
+  const [dragActive, setDragActive] = useState(false);
+  const [folderPlanning, setFolderPlanning] = useState(false);
 
   const [files, setFiles] = useState<AppFile[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
@@ -120,6 +127,7 @@ export default function DashboardPage() {
   const [shareResult, setShareResult] = useState<ShareLink | null>(null);
   const [shareError, setShareError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [tagTarget, setTagTarget] = useState<ActionTarget | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -272,6 +280,13 @@ export default function DashboardPage() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, [searchOpen]);
 
+  const setFolderInputRef = useCallback((input: HTMLInputElement | null) => {
+    folderInputRef.current = input;
+    if (!input) return;
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("directory", "");
+  }, []);
+
   function closePreview() {
     setPreviewFile(null);
     if (shortcutPreview) {
@@ -384,8 +399,65 @@ export default function DashboardPage() {
   function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const selectedFiles = Array.from(e.target.files ?? []);
     if (selectedFiles.length === 0) return;
-    uploadQueue.enqueue(selectedFiles, currentFolderId);
+    uploadQueue.enqueue(selectedFiles, currentFolderId, uploadConflict);
     e.target.value = "";
+  }
+
+  async function handleFolderUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const selectedFiles = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (selectedFiles.length === 0) return;
+
+    setFolderPlanning(true);
+    setActionError("");
+    try {
+      const targets = await planFolderUploads(selectedFiles, currentFolderId, {
+        listFolders: async (parentId) =>
+          (await folderService.list(parentId ?? undefined)).items,
+        createFolder: (name, parentId) => folderService.create(name, parentId),
+      });
+      uploadQueue.enqueueTargets(targets, uploadConflict);
+      reload(currentFolderId);
+    } catch (error) {
+      setActionError(errorMessage(error));
+    } finally {
+      setFolderPlanning(false);
+    }
+  }
+
+  function isFileDrag(event: React.DragEvent<HTMLElement>): boolean {
+    return Array.from(event.dataTransfer.types).includes("Files");
+  }
+
+  function handleDragEnter(event: React.DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepthRef.current += 1;
+    setDragActive(true);
+  }
+
+  function handleDragOver(event: React.DragEvent<HTMLDivElement>) {
+    if (!dragActive && !isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+
+  function handleDragLeave(event: React.DragEvent<HTMLDivElement>) {
+    if (!dragActive) return;
+    event.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) setDragActive(false);
+  }
+
+  function handleDrop(event: React.DragEvent<HTMLDivElement>) {
+    if (!dragActive && !isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepthRef.current = 0;
+    setDragActive(false);
+    const droppedFiles = Array.from(event.dataTransfer.files);
+    if (droppedFiles.length > 0) {
+      uploadQueue.enqueue(droppedFiles, currentFolderId, uploadConflict);
+    }
   }
 
   async function handleDownload(fileId: string) {
@@ -821,7 +893,7 @@ export default function DashboardPage() {
                 className={styles.userAvatar}
               />
             )}
-            {user?.display_name}
+            <span className={styles.userName}>{user?.display_name}</span>
           </span>
           <button className={styles.logoutBtn} onClick={logout}>
             Sign Out
@@ -842,6 +914,27 @@ export default function DashboardPage() {
         >
           Upload Files
         </button>
+        <button
+          className={styles.toolbarBtn}
+          onClick={() => folderInputRef.current?.click()}
+          disabled={folderPlanning}
+        >
+          {folderPlanning ? "Preparing..." : "Upload Folder"}
+        </button>
+        <label className={styles.conflictPicker}>
+          <span className={styles.conflictLabel}>Conflicts</span>
+          <select
+            className={styles.conflictSelect}
+            value={uploadConflict}
+            onChange={(event) => setUploadConflict(event.target.value as UploadConflictStrategy)}
+            aria-label="Upload conflict policy"
+          >
+            <option value="rename">Keep both</option>
+            <option value="replace">Replace</option>
+            <option value="skip">Skip</option>
+            <option value="error">Stop with error</option>
+          </select>
+        </label>
         <div className={styles.searchWrap} ref={searchWrapRef}>
           <div className={styles.searchBox}>
             <span className={styles.searchIcon}>
@@ -879,6 +972,7 @@ export default function DashboardPage() {
           {searchOpen && (
             <SearchPanel
               query={searchQuery}
+              onQueryChange={setSearchQuery}
               onClose={() => setSearchOpen(false)}
               onOpenFolder={handleOpenSearchFolder}
               onOpenFile={handleOpenSearchFile}
@@ -887,10 +981,19 @@ export default function DashboardPage() {
         </div>
         <input
           ref={fileInputRef}
+          data-testid="file-upload-input"
           className={styles.hiddenInput}
           type="file"
           multiple
           onChange={handleUpload}
+        />
+        <input
+          ref={setFolderInputRef}
+          data-testid="folder-upload-input"
+          className={styles.hiddenInput}
+          type="file"
+          multiple
+          onChange={(event) => void handleFolderUpload(event)}
         />
         <div className={styles.toolbarRight}>
           <Link to="/favorites" className={styles.recycleBinBtn}>
@@ -901,6 +1004,9 @@ export default function DashboardPage() {
           </Link>
           <Link to="/media" className={styles.recycleBinBtn}>
             Media
+          </Link>
+          <Link to="/storage-insights" className={styles.recycleBinBtn}>
+            Insights
           </Link>
           <Link
             to={`/requests${currentFolderId ? `?folder=${currentFolderId}` : ""}`}
@@ -1003,7 +1109,28 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className={styles.content}>
+      <div
+        data-testid="drive-content"
+        className={dragActive ? `${styles.content} ${styles.contentDragging}` : styles.content}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {dragActive && (
+          <div className={styles.dropOverlay} role="status">
+            <div className={styles.dropOverlayInner}>
+              <span className={styles.dropIcon}>
+                <SvgIcon path={ICON_PATHS.upload} size={24} />
+              </span>
+              <strong>Drop files to upload</strong>
+              <span>
+                They will be added to {breadcrumbs[breadcrumbs.length - 1]?.name || "Root"} using
+                the selected conflict policy.
+              </span>
+            </div>
+          </div>
+        )}
         {!hasContent && !currentFolderId ? (
           <div className={styles.empty}>
             <div className={styles.emptyIcon}>&#128193;</div>
@@ -1038,7 +1165,7 @@ export default function DashboardPage() {
             {hasContent && (
               <>
                 <div className={styles.gridHeader}>
-                  <span className={styles.selectCell}>
+                  <label className={styles.selectCell}>
                     <input
                       type="checkbox"
                       className={styles.checkbox}
@@ -1046,7 +1173,7 @@ export default function DashboardPage() {
                       onChange={toggleSelectAll}
                       aria-label="Select all items in this folder"
                     />
-                  </span>
+                  </label>
                   <span></span>
                   <span>Name</span>
                   <span>Size</span>
@@ -1060,7 +1187,7 @@ export default function DashboardPage() {
                     className={styles.gridRow}
                     onClick={() => navigateToFolder(f.id, f.name)}
                   >
-                    <span
+                    <label
                       className={styles.selectCell}
                       onClick={(e) => e.stopPropagation()}
                     >
@@ -1071,7 +1198,7 @@ export default function DashboardPage() {
                         onChange={() => toggleSelected("folder", f.id, f.name)}
                         aria-label={`Select folder ${f.name}`}
                       />
-                    </span>
+                    </label>
                     <span className={styles.rowIcon}>
                       <SvgIcon path={ICON_PATHS.folder} />
                     </span>
@@ -1082,6 +1209,17 @@ export default function DashboardPage() {
                     </span>
                     <span className={styles.rowActions}>
                       {favoriteButton("folder", f)}
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTagTarget({ type: "folder", id: f.id, name: f.name });
+                        }}
+                        title="Tags"
+                        aria-label={`Edit tags for ${f.name}`}
+                      >
+                        <SvgIcon path={ICON_PATHS.tag} />
+                      </button>
                       <button
                         className={styles.actionBtn}
                         onClick={(e) => {
@@ -1132,7 +1270,7 @@ export default function DashboardPage() {
                     className={styles.gridRow}
                     onClick={() => void openPreview(f)}
                   >
-                    <span
+                    <label
                       className={styles.selectCell}
                       onClick={(e) => e.stopPropagation()}
                     >
@@ -1143,7 +1281,7 @@ export default function DashboardPage() {
                         onChange={() => toggleSelected("file", f.id, f.name)}
                         aria-label={`Select file ${f.name}`}
                       />
-                    </span>
+                    </label>
                     <span className={styles.rowIcon}>
                       <SvgIcon
                         path={
@@ -1162,6 +1300,17 @@ export default function DashboardPage() {
                     </span>
                     <span className={styles.rowActions}>
                       {favoriteButton("file", f)}
+                      <button
+                        className={styles.actionBtn}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setTagTarget({ type: "file", id: f.id, name: f.name });
+                        }}
+                        title="Tags"
+                        aria-label={`Edit tags for ${f.name}`}
+                      >
+                        <SvgIcon path={ICON_PATHS.tag} />
+                      </button>
                       <Link
                         className={styles.actionBtn}
                         to={`/file/${f.id}/versions`}
@@ -1765,6 +1914,10 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+      )}
+
+      {tagTarget && (
+        <TagDialog target={tagTarget} onClose={() => setTagTarget(null)} />
       )}
 
       <UploadQueuePanel

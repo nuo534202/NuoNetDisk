@@ -13,6 +13,7 @@ import (
 type SearchParams struct {
 	UserID        uuid.UUID
 	FolderIDs     []uuid.UUID
+	TagID         *uuid.UUID
 	Query         string
 	ItemType      string
 	Category      string
@@ -88,17 +89,23 @@ const folderSearchWhere = `user_id = $1 AND is_deleted = FALSE
 
 func (r *SearchRepository) Search(ctx context.Context, params SearchParams) ([]SearchRow, int, error) {
 	pattern := "%" + EscapeLikePattern(params.Query) + "%"
+	fileWhere := fileSearchWhere + ` AND ($10::uuid IS NULL OR EXISTS (
+		SELECT 1 FROM file_tags ft WHERE ft.file_id = files.id AND ft.tag_id = $10
+	))`
+	folderWhere := folderSearchWhere + ` AND ($10::uuid IS NULL OR EXISTS (
+		SELECT 1 FROM folder_tags ft WHERE ft.folder_id = folders.id AND ft.tag_id = $10
+	))`
 
 	countQuery := fmt.Sprintf(`
 		SELECT COUNT(*) FROM (
 			SELECT id FROM files WHERE %s
 			UNION ALL
 			SELECT id FROM folders WHERE %s
-		) items`, fileSearchWhere, folderSearchWhere)
+		) items`, fileWhere, folderWhere)
 	var total int
 	if err := r.pool.QueryRow(ctx, countQuery,
 		params.UserID, params.Query, pattern, params.ItemType, params.Category,
-		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore,
+		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.TagID,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
@@ -134,11 +141,11 @@ func (r *SearchRepository) Search(ctx context.Context, params SearchParams) ([]S
 			FROM folders WHERE %s
 		) items
 		ORDER BY %s, id ASC
-		OFFSET $10 LIMIT $11`, fileSearchWhere, folderSearchWhere, orderBy)
+		OFFSET $11 LIMIT $12`, fileWhere, folderWhere, orderBy)
 
 	rows, err := r.pool.Query(ctx, query,
 		params.UserID, params.Query, pattern, params.ItemType, params.Category,
-		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore,
+		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.TagID,
 		params.Offset, params.Limit,
 	)
 	if err != nil {
@@ -163,8 +170,14 @@ func (r *SearchRepository) SearchTeam(ctx context.Context, params SearchParams) 
 		return []SearchRow{}, 0, nil
 	}
 	pattern := "%" + EscapeLikePattern(params.Query) + "%"
-	fileWhere := fileSearchWhere + " AND parent_folder_id = ANY($10::uuid[])"
-	folderWhere := folderSearchWhere + " AND id = ANY($10::uuid[])"
+	fileWhere := fileSearchWhere + ` AND parent_folder_id = ANY($10::uuid[])
+		AND ($11::uuid IS NULL OR EXISTS (
+			SELECT 1 FROM file_tags ft WHERE ft.file_id = files.id AND ft.tag_id = $11
+		))`
+	folderWhere := folderSearchWhere + ` AND id = ANY($10::uuid[])
+		AND ($11::uuid IS NULL OR EXISTS (
+			SELECT 1 FROM folder_tags ft WHERE ft.folder_id = folders.id AND ft.tag_id = $11
+		))`
 
 	countQuery := fmt.Sprintf(`
 		SELECT COUNT(*) FROM (
@@ -175,7 +188,7 @@ func (r *SearchRepository) SearchTeam(ctx context.Context, params SearchParams) 
 	var total int
 	if err := r.pool.QueryRow(ctx, countQuery,
 		params.UserID, params.Query, pattern, params.ItemType, params.Category,
-		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.FolderIDs,
+		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.FolderIDs, params.TagID,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
@@ -210,11 +223,11 @@ func (r *SearchRepository) SearchTeam(ctx context.Context, params SearchParams) 
 			FROM folders WHERE %s
 		) items
 		ORDER BY %s, id ASC
-		OFFSET $11 LIMIT $12`, fileWhere, folderWhere, orderBy)
+		OFFSET $12 LIMIT $13`, fileWhere, folderWhere, orderBy)
 
 	rows, err := r.pool.Query(ctx, query,
 		params.UserID, params.Query, pattern, params.ItemType, params.Category,
-		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.FolderIDs,
+		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.FolderIDs, params.TagID,
 		params.Offset, params.Limit,
 	)
 	if err != nil {

@@ -1,25 +1,46 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { searchService } from "../services/search";
-import type { SearchResultItem } from "../types";
+import { smartFilterService } from "../services/smartFilters";
+import { tagService } from "../services/tags";
+import type { SearchResultItem, SmartFilter, Tag } from "../types";
+import { errorMessage } from "../utils/errorMessage";
+import { formatSize, getExtension, getFileType } from "../utils/fileTypes";
+import {
+  applySmartFilter,
+  buildSmartFilterInput,
+  DEFAULT_SEARCH_FILTERS,
+  SIZE_PRESETS,
+  sizePresetKey,
+  splitSortValue,
+  type SearchCategoryFilter,
+  type SearchFilterState,
+  type SearchSortValue,
+  type SearchTypeFilter,
+} from "../utils/searchFilters";
 import { SvgIcon } from "./icons";
 import { ICON_PATHS } from "./iconPaths";
-import { formatSize, getExtension, getFileType } from "../utils/fileTypes";
 import styles from "./SearchPanel.module.css";
-
-type TypeFilter = "all" | "file" | "folder";
-type CategoryFilter = "" | "image" | "video" | "audio" | "document" | "archive" | "other";
-type SizeFilter = "" | "small" | "medium" | "large";
-type DateFilter = "" | "7d" | "30d" | "365d";
-type SortFilter = "name" | "updated" | "size";
 
 interface SearchPanelProps {
   query: string;
+  onQueryChange: (query: string) => void;
   onClose: () => void;
   onOpenFolder: (item: SearchResultItem) => void;
   onOpenFile: (item: SearchResultItem) => void;
 }
 
 const PAGE_SIZE = 50;
+const DATE_PRESETS = [7, 30, 365];
+const SORT_OPTIONS: Array<{ value: SearchSortValue; label: string }> = [
+  { value: "name:asc", label: "Name A–Z" },
+  { value: "name:desc", label: "Name Z–A" },
+  { value: "updated_at:desc", label: "Newest modified" },
+  { value: "updated_at:asc", label: "Oldest modified" },
+  { value: "size:desc", label: "Largest first" },
+  { value: "size:asc", label: "Smallest first" },
+  { value: "created_at:desc", label: "Newest created" },
+  { value: "created_at:asc", label: "Oldest created" },
+];
 
 function highlight(text: string, query: string) {
   const needle = query.trim();
@@ -40,17 +61,28 @@ function iconFor(item: SearchResultItem): string {
   return ICON_PATHS[getFileType(getExtension(item.name)) as keyof typeof ICON_PATHS] || ICON_PATHS.generic;
 }
 
+function customSizeLabel(sizeMin: number | null, sizeMax: number | null): string {
+  const lower = sizeMin === null ? "0 B" : formatSize(sizeMin);
+  const upper = sizeMax === null ? "any size" : formatSize(sizeMax);
+  return `Custom (${lower} – ${upper})`;
+}
+
 export default function SearchPanel({
   query,
+  onQueryChange,
   onClose,
   onOpenFolder,
   onOpenFile,
 }: SearchPanelProps) {
-  const [type, setType] = useState<TypeFilter>("all");
-  const [category, setCategory] = useState<CategoryFilter>("");
-  const [sizeFilter, setSizeFilter] = useState<SizeFilter>("");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("");
-  const [sortFilter, setSortFilter] = useState<SortFilter>("name");
+  const [filters, setFilters] = useState<SearchFilterState>({ ...DEFAULT_SEARCH_FILTERS });
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [savedFilters, setSavedFilters] = useState<SmartFilter[]>([]);
+  const [selectedFilterId, setSelectedFilterId] = useState("");
+  const [filterName, setFilterName] = useState("");
+  const [savingFilter, setSavingFilter] = useState(false);
+  const [deletingFilter, setDeletingFilter] = useState(false);
+  const [metaError, setMetaError] = useState("");
+  const [metaMessage, setMetaMessage] = useState("");
 
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -61,33 +93,55 @@ export default function SearchPanel({
 
   const requestId = useRef(0);
   const trimmedQuery = query.trim();
-  const hasFilters = type !== "all" || category !== "" || sizeFilter !== "" || dateFilter !== "";
+  const hasFilters =
+    filters.type !== "all" ||
+    filters.category !== "" ||
+    filters.sizeMin !== null ||
+    filters.sizeMax !== null ||
+    filters.updatedWithinDays !== null ||
+    filters.tagId !== "";
   const active = trimmedQuery !== "" || hasFilters;
+  const sizePreset = sizePresetKey(filters.sizeMin, filters.sizeMax);
+  const dateValue = filters.updatedWithinDays === null ? "" : String(filters.updatedWithinDays);
+  const hasCustomDate = filters.updatedWithinDays !== null && !DATE_PRESETS.includes(filters.updatedWithinDays);
+
+  useEffect(() => {
+    let activeRequest = true;
+    Promise.all([tagService.list(), smartFilterService.list()]).then(
+      ([tagResponse, filterResponse]) => {
+        if (!activeRequest) return;
+        setTags(tagResponse.items);
+        setSavedFilters(filterResponse.items);
+      },
+      (failure) => {
+        if (activeRequest) {
+          setMetaError(errorMessage(failure, "Saved filters and tags are unavailable right now."));
+        }
+      },
+    );
+    return () => {
+      activeRequest = false;
+    };
+  }, []);
 
   function buildParams(offset: number) {
+    const { sort, order } = splitSortValue(filters.sort);
     const params: Parameters<typeof searchService.search>[0] = {
       q: trimmedQuery || undefined,
-      type,
-      category,
-      sort: sortFilter === "updated" ? "updated_at" : sortFilter,
-      order: sortFilter === "name" ? "asc" : "desc",
+      type: filters.type,
+      category: filters.category,
+      tag_id: filters.tagId || undefined,
+      sort,
+      order,
       offset,
       limit: PAGE_SIZE,
     };
 
-    if (sizeFilter === "small") {
-      params.size_min = 0;
-      params.size_max = 1024 * 1024 - 1;
-    } else if (sizeFilter === "medium") {
-      params.size_min = 1024 * 1024;
-      params.size_max = 100 * 1024 * 1024;
-    } else if (sizeFilter === "large") {
-      params.size_min = 100 * 1024 * 1024 + 1;
-    }
+    if (filters.sizeMin !== null) params.size_min = filters.sizeMin;
+    if (filters.sizeMax !== null) params.size_max = filters.sizeMax;
 
-    if (dateFilter) {
-      const days = dateFilter === "7d" ? 7 : dateFilter === "30d" ? 30 : 365;
-      const after = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    if (filters.updatedWithinDays !== null) {
+      const after = new Date(Date.now() - filters.updatedWithinDays * 24 * 60 * 60 * 1000);
       params.updated_after = after.toISOString();
     }
 
@@ -124,7 +178,17 @@ export default function SearchPanel({
     return () => window.clearTimeout(timer);
     // buildParams is derived from these primitive values.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trimmedQuery, type, category, sizeFilter, dateFilter, sortFilter, active]);
+  }, [
+    trimmedQuery,
+    filters.type,
+    filters.category,
+    filters.sizeMin,
+    filters.sizeMax,
+    filters.updatedWithinDays,
+    filters.sort,
+    filters.tagId,
+    active,
+  ]);
 
   async function loadMore() {
     const id = ++requestId.current;
@@ -142,12 +206,84 @@ export default function SearchPanel({
     }
   }
 
+  function changeFilters(patch: Partial<SearchFilterState>) {
+    setFilters((current) => ({ ...current, ...patch }));
+    setMetaMessage("");
+  }
+
+  function handleSizeChange(value: string) {
+    if (value === "") {
+      changeFilters({ sizeMin: null, sizeMax: null });
+      return;
+    }
+    if (value === "custom") return;
+    const preset = SIZE_PRESETS[value as keyof typeof SIZE_PRESETS];
+    if (preset) {
+      changeFilters({ sizeMin: preset.min, sizeMax: preset.max });
+    }
+  }
+
   function clearFilters() {
-    setType("all");
-    setCategory("");
-    setSizeFilter("");
-    setDateFilter("");
-    setSortFilter("name");
+    setFilters({ ...DEFAULT_SEARCH_FILTERS });
+    setSelectedFilterId("");
+    setMetaError("");
+    setMetaMessage("");
+  }
+
+  function handleSelectSavedFilter(value: string) {
+    setSelectedFilterId(value);
+    setMetaError("");
+    if (!value) {
+      setMetaMessage("");
+      return;
+    }
+    const saved = savedFilters.find((item) => item.id === value);
+    if (!saved) return;
+    const applied = applySmartFilter(saved);
+    onQueryChange(applied.query);
+    setFilters(applied.filters);
+    setMetaMessage(`Applied ${saved.name}.`);
+  }
+
+  async function saveCurrentFilter(event: FormEvent) {
+    event.preventDefault();
+    const name = filterName.trim();
+    if (!name || !active) return;
+    setSavingFilter(true);
+    setMetaError("");
+    setMetaMessage("");
+    try {
+      const created = await smartFilterService.create(buildSmartFilterInput(name, trimmedQuery, filters));
+      setSavedFilters((current) =>
+        [...current, created].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      setSelectedFilterId(created.id);
+      setFilterName("");
+      setMetaMessage(`Saved ${created.name}.`);
+    } catch (failure) {
+      setMetaError(errorMessage(failure, "Could not save this smart filter."));
+    } finally {
+      setSavingFilter(false);
+    }
+  }
+
+  async function deleteSelectedFilter() {
+    const target = savedFilters.find((item) => item.id === selectedFilterId);
+    if (!target) return;
+    if (!window.confirm(`Delete smart filter "${target.name}"?`)) return;
+    setDeletingFilter(true);
+    setMetaError("");
+    setMetaMessage("");
+    try {
+      await smartFilterService.delete(target.id);
+      setSavedFilters((current) => current.filter((item) => item.id !== target.id));
+      setSelectedFilterId("");
+      setMetaMessage(`Deleted ${target.name}.`);
+    } catch (failure) {
+      setMetaError(errorMessage(failure, "Could not delete this smart filter."));
+    } finally {
+      setDeletingFilter(false);
+    }
   }
 
   return (
@@ -155,8 +291,8 @@ export default function SearchPanel({
       <div className={styles.filters}>
         <select
           className={styles.select}
-          value={type}
-          onChange={(event) => setType(event.target.value as TypeFilter)}
+          value={filters.type}
+          onChange={(event) => changeFilters({ type: event.target.value as SearchTypeFilter })}
           aria-label="Filter by item type"
         >
           <option value="all">All types</option>
@@ -166,8 +302,10 @@ export default function SearchPanel({
 
         <select
           className={styles.select}
-          value={category}
-          onChange={(event) => setCategory(event.target.value as CategoryFilter)}
+          value={filters.category}
+          onChange={(event) =>
+            changeFilters({ category: event.target.value as SearchCategoryFilter })
+          }
           aria-label="Filter by file category"
         >
           <option value="">All categories</option>
@@ -181,37 +319,66 @@ export default function SearchPanel({
 
         <select
           className={styles.select}
-          value={sizeFilter}
-          onChange={(event) => setSizeFilter(event.target.value as SizeFilter)}
+          value={filters.tagId}
+          onChange={(event) => changeFilters({ tagId: event.target.value })}
+          aria-label="Filter by tag"
+        >
+          <option value="">All tags</option>
+          {filters.tagId && !tags.some((tag) => tag.id === filters.tagId) && (
+            <option value={filters.tagId}>Selected tag</option>
+          )}
+          {tags.map((tag) => (
+            <option key={tag.id} value={tag.id}>
+              {tag.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className={styles.select}
+          value={sizePreset}
+          onChange={(event) => handleSizeChange(event.target.value)}
           aria-label="Filter by size"
         >
           <option value="">Any size</option>
           <option value="small">Under 1 MB</option>
           <option value="medium">1 – 100 MB</option>
           <option value="large">Over 100 MB</option>
+          {sizePreset === "custom" && (
+            <option value="custom">{customSizeLabel(filters.sizeMin, filters.sizeMax)}</option>
+          )}
         </select>
 
         <select
           className={styles.select}
-          value={dateFilter}
-          onChange={(event) => setDateFilter(event.target.value as DateFilter)}
+          value={dateValue}
+          onChange={(event) =>
+            changeFilters({
+              updatedWithinDays: event.target.value ? Number(event.target.value) : null,
+            })
+          }
           aria-label="Filter by modified date"
         >
           <option value="">Any time</option>
-          <option value="7d">Last 7 days</option>
-          <option value="30d">Last 30 days</option>
-          <option value="365d">Last year</option>
+          {hasCustomDate && (
+            <option value={dateValue}>Last {filters.updatedWithinDays} days</option>
+          )}
+          <option value="7">Last 7 days</option>
+          <option value="30">Last 30 days</option>
+          <option value="365">Last year</option>
         </select>
 
         <select
           className={styles.select}
-          value={sortFilter}
-          onChange={(event) => setSortFilter(event.target.value as SortFilter)}
+          value={filters.sort}
+          onChange={(event) => changeFilters({ sort: event.target.value as SearchSortValue })}
           aria-label="Sort results"
         >
-          <option value="name">Name A–Z</option>
-          <option value="updated">Newest first</option>
-          <option value="size">Largest first</option>
+          {SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
 
         {hasFilters && (
@@ -225,15 +392,77 @@ export default function SearchPanel({
         </button>
       </div>
 
+      <div className={styles.savedBar}>
+        <div className={styles.savedPicker}>
+          <select
+            className={styles.select}
+            value={selectedFilterId}
+            onChange={(event) => handleSelectSavedFilter(event.target.value)}
+            aria-label="Saved smart filters"
+          >
+            <option value="">Saved filters</option>
+            {savedFilters.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          {selectedFilterId && (
+            <button
+              type="button"
+              className={styles.secondaryBtn}
+              onClick={() => void deleteSelectedFilter()}
+              disabled={deletingFilter}
+            >
+              {deletingFilter ? "Deleting…" : "Delete"}
+            </button>
+          )}
+        </div>
+
+        <form className={styles.saveForm} onSubmit={saveCurrentFilter}>
+          <input
+            className={styles.nameInput}
+            value={filterName}
+            onChange={(event) => setFilterName(event.target.value)}
+            placeholder="Name current filters"
+            aria-label="Smart filter name"
+            maxLength={100}
+          />
+          <button
+            type="submit"
+            className={styles.saveBtn}
+            disabled={!filterName.trim() || !active || savingFilter}
+            title={!active ? "Search or choose a filter before saving." : undefined}
+          >
+            {savingFilter ? "Saving…" : "Save filter"}
+          </button>
+        </form>
+      </div>
+
+      {metaError && (
+        <p className={styles.metaError} role="alert">
+          {metaError}
+        </p>
+      )}
+      {metaMessage && !metaError && (
+        <p className={styles.metaMessage} role="status">
+          {metaMessage}
+        </p>
+      )}
+
       <div className={styles.results}>
         {!active && (
           <div className={styles.placeholder}>
             <p>Start typing to search across your drive.</p>
-            <p className={styles.placeholderHint}>You can also filter by type, category, size, and date.</p>
+            <p className={styles.placeholderHint}>
+              You can also filter by type, category, tag, size, date, and sort order.
+            </p>
           </div>
         )}
 
-        {active && loading && results.length === 0 && <div className={styles.placeholder}>Searching…</div>}
+        {active && loading && results.length === 0 && (
+          <div className={styles.placeholder}>Searching…</div>
+        )}
 
         {active && !loading && error && <div className={styles.placeholder}>{error}</div>}
 
@@ -243,30 +472,33 @@ export default function SearchPanel({
           </div>
         )}
 
-        {results.map((item) => (
-          <button
-            key={`${item.type}-${item.id}`}
-            className={styles.result}
-            onClick={() => {
-              if (item.type === "folder") {
-                onOpenFolder(item);
-              } else {
-                onOpenFile(item);
-              }
-            }}
-          >
-            <span className={styles.resultIcon}>
-              <SvgIcon path={iconFor(item)} />
-            </span>
-            <span className={styles.resultMain}>
-              <span className={styles.resultName}>{highlight(item.name, trimmedQuery)}</span>
-              <span className={styles.resultMeta}>
-                {item.location} · {item.type === "folder" ? "Folder" : "File"}
+        {active &&
+          results.map((item) => (
+            <button
+              key={`${item.type}-${item.id}`}
+              className={styles.result}
+              onClick={() => {
+                if (item.type === "folder") {
+                  onOpenFolder(item);
+                } else {
+                  onOpenFile(item);
+                }
+              }}
+            >
+              <span className={styles.resultIcon}>
+                <SvgIcon path={iconFor(item)} />
               </span>
-            </span>
-            {item.size !== null && <span className={styles.resultSize}>{formatSize(item.size)}</span>}
-          </button>
-        ))}
+              <span className={styles.resultMain}>
+                <span className={styles.resultName}>{highlight(item.name, trimmedQuery)}</span>
+                <span className={styles.resultMeta}>
+                  {item.location} · {item.type === "folder" ? "Folder" : "File"}
+                </span>
+              </span>
+              {item.size !== null && (
+                <span className={styles.resultSize}>{formatSize(item.size)}</span>
+              )}
+            </button>
+          ))}
 
         {active && !loading && results.length > 0 && (
           <div className={styles.footer}>
@@ -281,7 +513,6 @@ export default function SearchPanel({
           </div>
         )}
       </div>
-
     </div>
   );
 }

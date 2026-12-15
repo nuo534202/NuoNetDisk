@@ -1,3 +1,5 @@
+import type { UploadConflictStrategy } from "../services/files";
+
 export type UploadStatus = "queued" | "uploading" | "success" | "error" | "canceled";
 
 export interface UploadQueueItem {
@@ -6,6 +8,7 @@ export interface UploadQueueItem {
   name: string;
   size: number;
   parentFolderId: string | null;
+  conflict: UploadConflictStrategy;
   progress: number;
   status: UploadStatus;
   error?: string;
@@ -92,7 +95,11 @@ export function uploadQueueReducer(
   }
 }
 
-export function createUploadItem(file: File, parentFolderId: string | null): UploadQueueItem {
+export function createUploadItem(
+  file: File,
+  parentFolderId: string | null,
+  conflict: UploadConflictStrategy = "rename"
+): UploadQueueItem {
   const id =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
@@ -104,6 +111,7 @@ export function createUploadItem(file: File, parentFolderId: string | null): Upl
     name: file.name,
     size: file.size,
     parentFolderId,
+    conflict,
     progress: 0,
     status: "queued",
   };

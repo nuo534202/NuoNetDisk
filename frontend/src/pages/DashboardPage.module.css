@@ -53,6 +53,13 @@
   object-fit: cover;
 }
 
+.userName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .linkBtn {
   display: inline-flex;
   align-items: center;
@@ -193,6 +200,41 @@
   border-color: var(--ink);
 }
 
+.toolbarBtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.conflictPicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 36px;
+  padding: 0 0.45rem 0 0.7rem;
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+}
+
+.conflictLabel {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.conflictSelect {
+  height: 28px;
+  padding: 0 0.35rem;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
 .recycleBinBtn {
   display: inline-flex;
   align-items: center;
@@ -241,10 +283,59 @@
 }
 
 .content {
+  position: relative;
   flex: 1;
   overflow: auto;
   padding: var(--space-md) var(--space-lg);
   background: var(--canvas);
+}
+
+.contentDragging {
+  cursor: copy;
+}
+
+.dropOverlay {
+  position: fixed;
+  inset: var(--space-lg);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-lg);
+  border: 1px dashed var(--ink);
+  border-radius: var(--radius-lg);
+  background: rgba(255, 255, 255, 0.94);
+  pointer-events: none;
+}
+
+.dropOverlayInner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 28rem;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.dropOverlayInner strong {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.dropIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: var(--space-xs);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-full);
+  background: var(--surface-soft);
+  color: var(--ink);
 }
 
 .empty {
@@ -307,6 +398,7 @@
   align-items: center;
   justify-content: center;
   width: 1.15rem;
+  cursor: pointer;
 }
 
 .checkbox {
@@ -348,6 +440,10 @@
   gap: 0.125rem;
   opacity: 0;
   transition: opacity 0.15s;
+}
+
+.rowActions:empty {
+  display: none;
 }
 
 .gridRow:hover .rowActions {
@@ -883,14 +979,31 @@
   }
 
   .header {
-    min-height: auto;
+    height: auto;
+    min-height: 64px;
+    flex-wrap: wrap;
+    gap: var(--space-xs);
     padding: calc(env(safe-area-inset-top) + var(--space-xs)) var(--space-sm)
       var(--space-xs);
   }
 
   .headerActions {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: flex-end;
+    min-width: 0;
+    max-width: calc(100% - 110px);
+  }
+
+  .userInfo {
+    max-width: 140px;
+    height: 44px;
+    margin-right: 0;
+    padding: 0 0.5rem;
+  }
+
+  .logoutBtn {
+    flex-shrink: 0;
+    padding: 0 0.5rem;
   }
 
   .toolbar,
@@ -912,9 +1025,35 @@
     min-height: 44px;
   }
 
+  .dropOverlay {
+    inset: var(--space-sm);
+  }
+
+  .conflictPicker {
+    flex: 1 1 100%;
+    height: 44px;
+  }
+
+  .conflictSelect {
+    flex: 1;
+    min-height: 40px;
+  }
+
   .actionBtn,
   .downloadBtn {
     width: 44px;
+  }
+
+  .selectCell {
+    width: 44px;
+    height: 44px;
+  }
+
+  .selectCell .checkbox {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
   }
 
   .searchWrap {
@@ -922,15 +1061,35 @@
   }
 
   .gridTable {
-    min-width: 100%;
-    grid-template-columns: auto auto 1fr auto auto;
+    min-width: 0;
+    width: 100%;
+    grid-template-columns: auto auto minmax(0, 1fr);
   }
 
   .rowSize,
   .rowDate,
   .gridHeader span:nth-child(4),
-  .gridHeader span:nth-child(5) {
+  .gridHeader span:nth-child(5),
+  .gridHeader span:nth-child(6) {
     display: none;
+  }
+
+  .gridRow {
+    row-gap: var(--space-xs);
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--hairline-soft);
+    border-radius: 0;
+  }
+
+  .gridRow:hover {
+    box-shadow: none;
+  }
+
+  .rowActions {
+    grid-column: 2 / -1;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    opacity: 1;
   }
 
   .batchBar,

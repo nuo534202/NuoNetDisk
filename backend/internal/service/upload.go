@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -135,4 +136,82 @@ func (s *FileService) DownloadVersion(ctx context.Context, userID, fileID uuid.U
 		return nil, "", 0, err
 	}
 	return reader, name, version.Size, nil
+}
+
+type UploadConflictStrategy string
+
+const (
+	ConflictError   UploadConflictStrategy = "error"
+	ConflictRename  UploadConflictStrategy = "rename"
+	ConflictReplace UploadConflictStrategy = "replace"
+	ConflictSkip    UploadConflictStrategy = "skip"
+)
+
+func ParseUploadConflict(value string) (UploadConflictStrategy, error) {
+	switch UploadConflictStrategy(strings.TrimSpace(strings.ToLower(value))) {
+	case "", ConflictError:
+		return ConflictError, nil
+	case ConflictRename:
+		return ConflictRename, nil
+	case ConflictReplace:
+		return ConflictReplace, nil
+	case ConflictSkip:
+		return ConflictSkip, nil
+	default:
+		return "", model.ErrInvalidInput
+	}
+}
+
+// ResolveUploadConflict returns the filename to upload, an existing file for
+// replace/skip policies, and any policy error before object storage is touched.
+func (s *FileService) ResolveUploadConflict(
+	ctx context.Context,
+	userID uuid.UUID,
+	parentID *uuid.UUID,
+	name string,
+	strategy UploadConflictStrategy,
+) (string, *model.File, error) {
+	existing, err := s.fileRepo.GetByNameAndParent(ctx, userID, name, parentID)
+	if errors.Is(err, model.ErrNotFound) {
+		return name, nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+
+	switch strategy {
+	case ConflictError:
+		return "", nil, model.ErrConflict
+	case ConflictSkip, ConflictReplace:
+		return name, existing, nil
+	case ConflictRename:
+		for attempt := 1; attempt <= 10000; attempt++ {
+			candidate := numberedUploadName(name, attempt)
+			conflict, err := s.fileRepo.GetByNameAndParent(ctx, userID, candidate, parentID)
+			if errors.Is(err, model.ErrNotFound) {
+				return candidate, nil, nil
+			}
+			if err != nil {
+				return "", nil, err
+			}
+			if conflict == nil {
+				return candidate, nil, nil
+			}
+		}
+		return "", nil, model.ErrConflict
+	default:
+		return "", nil, model.ErrInvalidInput
+	}
+}
+
+func numberedUploadName(name string, number int) string {
+	ext := filepath.Ext(name)
+	base := strings.TrimSuffix(name, ext)
+	suffix := fmt.Sprintf(" (%d)", number)
+	maxBase := 255 - utf8.RuneCountInString(ext) - utf8.RuneCountInString(suffix)
+	runes := []rune(base)
+	if maxBase > 0 && len(runes) > maxBase {
+		runes = runes[:maxBase]
+	}
+	return string(runes) + suffix + ext
 }

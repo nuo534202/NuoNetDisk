@@ -63,6 +63,11 @@ func (h *FileHandler) Upload(c *gin.Context) {
 		httputil.RespondServiceError(c, model.ErrInvalidInput)
 		return
 	}
+	conflict, err := service.ParseUploadConflict(c.Query("conflict"))
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
 	ctx, finish := uploadContext(c)
 	defer finish()
 	var name string
@@ -109,8 +114,43 @@ func (h *FileHandler) Upload(c *gin.Context) {
 		size = c.Request.ContentLength
 		reader = http.MaxBytesReader(c.Writer, c.Request.Body, size)
 	}
+	actualName, existing, err := h.fileService.ResolveUploadConflict(ctx, *userID, parent, name, conflict)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	if conflict == service.ConflictSkip && existing != nil {
+		if contentType == "application/octet-stream" {
+			// Drain the binary body so HTTP clients receive a clean response
+			// instead of a connection reset when the request finishes.
+			if _, err := io.Copy(io.Discard, reader); err != nil {
+				httputil.RespondServiceError(c, model.ErrInvalidInput)
+				return
+			}
+		}
+		result, err := h.fileService.GetFile(ctx, existing.ID, *userID)
+		if err != nil {
+			httputil.RespondServiceError(c, err)
+			return
+		}
+		httputil.RespondJSON(c, http.StatusOK, result)
+		return
+	}
 	attempted = true
-	result, err := h.fileService.Upload(ctx, *userID, key, name, reader, size, parent)
+	if conflict == service.ConflictReplace && existing != nil {
+		if _, err := h.fileService.UploadVersion(ctx, *userID, existing.ID, key, existing.Name, reader, size); err != nil {
+			httputil.RespondServiceError(c, err)
+			return
+		}
+		result, err := h.fileService.GetFile(ctx, existing.ID, *userID)
+		if err != nil {
+			httputil.RespondServiceError(c, err)
+			return
+		}
+		httputil.RespondJSON(c, http.StatusOK, result)
+		return
+	}
+	result, err := h.fileService.Upload(ctx, *userID, key, actualName, reader, size, parent)
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return

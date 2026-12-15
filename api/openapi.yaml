@@ -2,7 +2,7 @@ openapi: "3.0.3"
 info:
   title: NuoNetDisk API
   description: Self-hosted cloud storage API
-  version: "0.5.0"
+  version: "0.6.0"
   contact:
     name: NuoNetDisk Team
 
@@ -480,6 +480,124 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TeamFolderPermissionMember"
+
+    Tag:
+      type: object
+      required: [id, name, color, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        color: { type: string, maxLength: 20 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TagListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tag"
+
+    ResourceTags:
+      type: object
+      required: [tag_ids]
+      properties:
+        tag_ids:
+          type: array
+          items: { type: string, format: uuid }
+          uniqueItems: true
+
+    SmartFilter:
+      type: object
+      required: [id, name, q, type, category, sort, order, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        q: { type: string }
+        type: { type: string, enum: [all, file, folder] }
+        category: { type: string }
+        size_min: { type: integer, format: int64, nullable: true }
+        size_max: { type: integer, format: int64, nullable: true }
+        updated_within_days: { type: integer, nullable: true }
+        sort: { type: string, enum: [name, size, created_at, updated_at] }
+        order: { type: string, enum: [asc, desc] }
+        tag_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    SmartFilterListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SmartFilter"
+
+    StorageCategoryInsight:
+      type: object
+      required: [category, count, bytes]
+      properties:
+        category: { type: string }
+        count: { type: integer, minimum: 0 }
+        bytes: { type: integer, format: int64, minimum: 0 }
+
+    FolderStorageInsight:
+      type: object
+      required: [id, name, path, bytes]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        path: { type: string }
+        bytes: { type: integer, format: int64, minimum: 0 }
+
+    DuplicateFileInsight:
+      type: object
+      required: [id, name, path, size, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        path: { type: string }
+        size: { type: integer, format: int64 }
+        updated_at: { type: string, format: date-time }
+
+    DuplicateGroupInsight:
+      type: object
+      required: [sha256_hash, file_count, bytes_per_file, reclaimable_bytes, files]
+      properties:
+        sha256_hash: { type: string }
+        file_count: { type: integer, minimum: 2 }
+        bytes_per_file: { type: integer, format: int64 }
+        reclaimable_bytes: { type: integer, format: int64 }
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/DuplicateFileInsight"
+
+    StorageInsights:
+      type: object
+      required: [usage, categories, top_files, top_folders, duplicate_groups]
+      properties:
+        usage:
+          $ref: "#/components/schemas/StorageUsage"
+        categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageCategoryInsight"
+        top_files:
+          type: array
+          items:
+            $ref: "#/components/schemas/File"
+        top_folders:
+          type: array
+          items:
+            $ref: "#/components/schemas/FolderStorageInsight"
+        duplicate_groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/DuplicateGroupInsight"
 
     ErrorResponse:
       type: object
@@ -1353,6 +1471,13 @@ paths:
       parameters:
         - $ref: "#/components/parameters/UploadName"
         - $ref: "#/components/parameters/UploadFolder"
+        - name: conflict
+          in: query
+          schema:
+            type: string
+            enum: [error, rename, replace, skip]
+            default: error
+          description: Conflict policy when a live file with the same name already exists in the destination folder.
       requestBody:
         required: true
         content:
@@ -1374,6 +1499,12 @@ paths:
                   nullable: true
                   description: Parent folder ID (null for root)
       responses:
+        "200":
+          description: Existing file skipped or replaced according to the conflict policy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/File"
         "201":
           description: File uploaded successfully
           content:
@@ -2418,6 +2549,12 @@ paths:
             type: string
             enum: [image, video, audio, document, archive, other]
           description: File category filter (excludes folders)
+        - name: tag_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+          description: Only return files or folders assigned this tag.
         - name: size_min
           in: query
           schema:
@@ -4263,6 +4400,10 @@ paths:
         - name: updated_before
           in: query
           schema: {type: string, format: date-time}
+        - name: tag_id
+          in: query
+          schema: {type: string, format: uuid}
+          description: Only return team files or folders assigned this tag.
         - name: sort
           in: query
           schema: {type: string, enum: [name, size, created_at, updated_at], default: name}
@@ -4602,3 +4743,311 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/ResourceNotFound"
+
+  /tags:
+    get:
+      tags: [Tags]
+      summary: List the current user's tags
+      operationId: listTags
+      security: [{BearerAuth: []}]
+      responses:
+        "200":
+          description: Tags
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TagListResponse"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+    post:
+      tags: [Tags]
+      summary: Create a tag
+      operationId: createTag
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 60}
+                color: {type: string, maxLength: 20}
+      responses:
+        "201":
+          description: Created tag
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Tag"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /tags/{tagId}:
+    patch:
+      tags: [Tags]
+      summary: Update a tag
+      operationId: updateTag
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: tagId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, minLength: 1, maxLength: 60}
+                color: {type: string, maxLength: 20}
+      responses:
+        "200":
+          description: Updated tag
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Tag"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+    delete:
+      tags: [Tags]
+      summary: Delete a tag and remove it from all resources
+      operationId: deleteTag
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: tagId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Tag deleted
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /files/{fileId}/tags:
+    get:
+      tags: [Tags]
+      summary: Get tags assigned to a file
+      operationId: getFileTags
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/FileID"
+      responses:
+        "200":
+          description: File tags
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TagListResponse"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    put:
+      tags: [Tags]
+      summary: Replace tags assigned to a file
+      operationId: updateFileTags
+      security: [{BearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/FileID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResourceTags"}
+      responses:
+        "200":
+          description: Updated file tags
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TagListResponse"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /folders/{folderId}/tags:
+    get:
+      tags: [Tags]
+      summary: Get tags assigned to a folder
+      operationId: getFolderTags
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: folderId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Folder tags
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TagListResponse"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    put:
+      tags: [Tags]
+      summary: Replace tags assigned to a folder
+      operationId: updateFolderTags
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: folderId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ResourceTags"}
+      responses:
+        "200":
+          description: Updated folder tags
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TagListResponse"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /smart-filters:
+    get:
+      tags: [Search]
+      summary: List saved smart filters
+      operationId: listSmartFilters
+      security: [{BearerAuth: []}]
+      responses:
+        "200":
+          description: Saved smart filters
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SmartFilterListResponse"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+    post:
+      tags: [Search]
+      summary: Save a smart filter
+      operationId: createSmartFilter
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+                q: {type: string, maxLength: 200}
+                type: {type: string, enum: [all, file, folder]}
+                category: {type: string}
+                size_min: {type: integer, format: int64, nullable: true}
+                size_max: {type: integer, format: int64, nullable: true}
+                updated_within_days: {type: integer, nullable: true}
+                sort: {type: string, enum: [name, size, created_at, updated_at]}
+                order: {type: string, enum: [asc, desc]}
+                tag_id: {type: string, format: uuid, nullable: true}
+      responses:
+        "201":
+          description: Saved smart filter
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SmartFilter"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+
+  /smart-filters/{filterId}:
+    patch:
+      tags: [Search]
+      summary: Update a smart filter
+      operationId: updateSmartFilter
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 100}
+                q: {type: string, maxLength: 200}
+                type: {type: string, enum: [all, file, folder]}
+                category: {type: string}
+                size_min: {type: integer, format: int64, nullable: true}
+                size_max: {type: integer, format: int64, nullable: true}
+                updated_within_days: {type: integer, nullable: true}
+                sort: {type: string, enum: [name, size, created_at, updated_at]}
+                order: {type: string, enum: [asc, desc]}
+                tag_id: {type: string, format: uuid, nullable: true}
+      responses:
+        "200":
+          description: Updated smart filter
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SmartFilter"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    delete:
+      tags: [Search]
+      summary: Delete a smart filter
+      operationId: deleteSmartFilter
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: filterId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Smart filter deleted
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /storage/insights:
+    get:
+      tags: [Files]
+      summary: Get storage analytics for the current user
+      operationId: getStorageInsights
+      security: [{BearerAuth: []}]
+      responses:
+        "200":
+          description: Storage insights
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageInsights"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"

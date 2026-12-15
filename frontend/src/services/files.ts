@@ -8,6 +8,8 @@ import type {
   PaginatedResponse,
 } from "../types";
 
+export type UploadConflictStrategy = "error" | "rename" | "replace" | "skip";
+
 export const fileService = {
   list: (params?: {
     folder_id?: string;
@@ -26,16 +28,21 @@ export const fileService = {
     return api.get<PaginatedResponse<AppFile>>(`/files${qs ? `?${qs}` : ""}`);
   },
 
-  upload: (file: File, parentFolderId?: string) => {
-    return fileService.uploadWithProgress(file, parentFolderId ?? null).promise;
+  upload: (
+    file: File,
+    parentFolderId?: string,
+    conflict: UploadConflictStrategy = "error",
+  ) => {
+    return fileService.uploadWithProgress(file, parentFolderId ?? null, undefined, conflict).promise;
   },
 
   uploadWithProgress: (
     file: File,
     parentFolderId: string | null,
     onProgress?: (loaded: number, total: number) => void,
+    conflict: UploadConflictStrategy = "error",
   ) => {
-    const query = new URLSearchParams({ name: file.name });
+    const query = new URLSearchParams({ name: file.name, conflict });
     if (parentFolderId) query.set("parent_folder_id", parentFolderId);
     return uploadFileWithProgress<AppFile>(`/files?${query}`, file, onProgress);
   },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import { fileService } from "../services/files";
+import { fileService, type UploadConflictStrategy } from "../services/files";
 import type { ErrorResponse } from "../types";
 import {
   createUploadItem,
@@ -36,7 +36,8 @@ export function useUploadQueue(onUploaded?: () => void) {
     const handle = fileService.uploadWithProgress(
       item.file,
       item.parentFolderId,
-      (loaded, total) => dispatch({ type: "progress", id: item.id, loaded, total })
+      (loaded, total) => dispatch({ type: "progress", id: item.id, loaded, total }),
+      item.conflict
     );
     aborters.current.set(item.id, handle.abort);
 
@@ -65,11 +66,26 @@ export function useUploadQueue(onUploaded?: () => void) {
     }
   }, [items, startUpload]);
 
-  const enqueue = useCallback((files: File[], parentFolderId: string | null) => {
+  const enqueue = useCallback((
+    files: File[],
+    parentFolderId: string | null,
+    conflict: UploadConflictStrategy = "rename"
+  ) => {
     if (files.length === 0) return;
     dispatch({
       type: "enqueue",
-      items: files.map((file) => createUploadItem(file, parentFolderId)),
+      items: files.map((file) => createUploadItem(file, parentFolderId, conflict)),
+    });
+  }, []);
+
+  const enqueueTargets = useCallback((
+    targets: Array<{ file: File; parentFolderId: string | null }>,
+    conflict: UploadConflictStrategy = "rename"
+  ) => {
+    if (targets.length === 0) return;
+    dispatch({
+      type: "enqueue",
+      items: targets.map((target) => createUploadItem(target.file, target.parentFolderId, conflict)),
     });
   }, []);
 
@@ -91,5 +107,5 @@ export function useUploadQueue(onUploaded?: () => void) {
     dispatch({ type: "clearFinished" });
   }, []);
 
-  return { items, enqueue, cancel, retry, dismiss, clearFinished };
+  return { items, enqueue, enqueueTargets, cancel, retry, dismiss, clearFinished };
 }

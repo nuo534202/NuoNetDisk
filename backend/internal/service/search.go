@@ -32,6 +32,7 @@ type SearchInput struct {
 	UpdatedBefore *time.Time
 	Sort          string
 	Order         string
+	TagID         *uuid.UUID
 	Offset        int
 	Limit         int
 }
@@ -105,7 +106,7 @@ func (s *SearchService) Search(ctx context.Context, userID uuid.UUID, input Sear
 
 	hasFilters := input.Type != "all" || input.Category != "" ||
 		input.SizeMin != nil || input.SizeMax != nil ||
-		input.UpdatedAfter != nil || input.UpdatedBefore != nil
+		input.UpdatedAfter != nil || input.UpdatedBefore != nil || input.TagID != nil
 	if query == "" && !hasFilters {
 		return []SearchResultDTO{}, 0, nil
 	}
@@ -121,6 +122,7 @@ func (s *SearchService) Search(ctx context.Context, userID uuid.UUID, input Sear
 		UpdatedBefore: input.UpdatedBefore,
 		Sort:          input.Sort,
 		Order:         input.Order,
+		TagID:         input.TagID,
 		Offset:        input.Offset,
 		Limit:         input.Limit,
 	})

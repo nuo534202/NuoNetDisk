@@ -21,6 +21,7 @@
 - Team spaces with owner, editor, and viewer roles; owner-managed membership; shared folder trees; team file versions; and space deletion through the owner's recycle bin.
 - Explicit folder permission inheritance: team folders inherit the space role by default, while non-root folders can define member overrides that apply to their descendants.
 - Team experience completion: permission-aware team search, team media library, team storage usage, team recycle bin with restore/purge, and owner-managed read-only team share links.
+- Upload and organization experience: drag-and-drop uploads, browser folder uploads with nested folder creation, configurable filename conflict policies, tags for files and folders, saved smart search filters, and a storage insights page with category totals, largest items, and duplicate-file detection.
 
 ### Security
 
@@ -45,6 +46,7 @@
 - Added an opt-in PostgreSQL integration test covering quota reservations, version restore, favorites, recycle-bin restore and purge, activity records, and refresh-token session rotation (`E2E_DATABASE_URL`).
 - Added an opt-in PostgreSQL integration test covering file requests, media filtering, and WebDAV path operations (`E2E_DATABASE_URL`).
 - Added an opt-in PostgreSQL integration test covering team membership, effective folder permissions, cross-account isolation, team quota ownership, version restore, and team-space deletion (`E2E_DATABASE_URL`).
+- Added an opt-in PostgreSQL integration test covering upload conflict policies, tag CRUD and assignment, tag-based search, smart filters, and storage insights (`E2E_DATABASE_URL`).
 
 ## v0.1.0 (2026-06-17)
 

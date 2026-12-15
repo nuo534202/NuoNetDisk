@@ -1,0 +1,356 @@
+.page {
+  min-height: 100vh;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  min-height: 64px;
+  padding: calc(env(safe-area-inset-top) + var(--space-sm)) var(--space-lg)
+    var(--space-sm);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--canvas);
+}
+
+.logo {
+  color: var(--ink);
+  font-size: 1.15rem;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 0.85rem;
+  border-radius: var(--radius-md);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.backLink:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.content {
+  display: grid;
+  gap: var(--space-md);
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--space-xl) var(--space-lg);
+}
+
+.stateMessage,
+.emptyState {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.stateMessage {
+  padding: var(--space-xxl) 0;
+  text-align: center;
+}
+
+.errorState {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-sm);
+  padding: var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  color: #b91c1c;
+}
+
+.errorBanner {
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: var(--radius-md);
+  background: rgba(239, 68, 68, 0.05);
+  color: #b91c1c;
+  font-size: 0.84rem;
+}
+
+.overviewPanel,
+.panel {
+  min-width: 0;
+  padding: var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--canvas);
+}
+
+.sectionHeader,
+.panelHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin-bottom: var(--space-md);
+}
+
+.sectionHeader h1 {
+  margin-bottom: 0.25rem;
+  color: var(--ink);
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+
+.sectionHeader p,
+.panelHint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.panelHeader h2 {
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.panelHeader .panelHint {
+  margin-top: 0.2rem;
+}
+
+.panelMeta {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.savingsBadge {
+  flex-shrink: 0;
+  padding: 0.25rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-card);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.usageCard {
+  min-width: 0;
+}
+
+.twoColumn {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+}
+
+.categoryList,
+.list {
+  display: grid;
+  list-style: none;
+}
+
+.categoryList {
+  gap: var(--space-md);
+}
+
+.categoryItem {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.rowTop,
+.rowMeta,
+.listItem,
+.duplicateHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.rowTitle,
+.itemName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemName:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.mono {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.barTrack {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--surface-strong);
+}
+
+.barFill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+}
+
+.rowMeta {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.list {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.listItem {
+  padding: var(--space-sm) var(--space-md);
+}
+
+.listItem + .listItem {
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.itemMain {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.itemSub {
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.duplicateGroups {
+  display: grid;
+  gap: var(--space-md);
+}
+
+.duplicateGroup {
+  padding: var(--space-sm);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+}
+
+.duplicateHeader {
+  align-items: flex-start;
+  margin-bottom: var(--space-sm);
+  padding: 0 var(--space-xxs);
+}
+
+.duplicateHeader > div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.duplicateHeader strong {
+  color: var(--ink);
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.savingsText {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+}
+
+.duplicateGroup .list {
+  background: var(--canvas);
+}
+
+.secondaryBtn {
+  min-height: 36px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.secondaryBtn:hover {
+  background: var(--surface-soft);
+}
+
+@media (max-width: 760px) {
+  .header {
+    padding: calc(env(safe-area-inset-top) + var(--space-xs)) var(--space-sm)
+      var(--space-xs);
+  }
+
+  .backLink {
+    min-height: 44px;
+  }
+
+  .content {
+    gap: var(--space-sm);
+    padding: var(--space-md) var(--space-sm);
+  }
+
+  .overviewPanel,
+  .panel {
+    padding: var(--space-md);
+  }
+
+  .twoColumn {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sectionHeader,
+  .panelHeader {
+    flex-direction: column;
+    gap: var(--space-xs);
+  }
+
+  .panelMeta,
+  .savingsBadge {
+    white-space: normal;
+  }
+
+  .rowTop,
+  .rowMeta,
+  .listItem,
+  .duplicateHeader {
+    align-items: flex-start;
+  }
+
+  .itemName,
+  .rowTitle {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .secondaryBtn {
+    min-height: 44px;
+  }
+}
