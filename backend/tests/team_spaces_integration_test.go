@@ -1,7 +1,9 @@
 package tests
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -51,14 +53,20 @@ func TestTeamSpacesIntegration(t *testing.T) {
 	fileRepo := repository.NewFileRepository(pool)
 	folderRepo := repository.NewFolderRepository(pool)
 	storageRepo := repository.NewStorageRepository(pool)
+	searchRepo := repository.NewSearchRepository(pool)
+	shareRepo := repository.NewShareRepository(pool)
+	recycleRepo := repository.NewRecycleBinRepository(pool)
 	activityRepo := repository.NewActivityRepository(pool)
 	teamRepo := repository.NewTeamRepository(pool)
 	objectStorage := newP2FakeStorage()
 
 	fileService := service.NewFileService(fileRepo, folderRepo, objectStorage, 100, storageRepo)
 	folderService := service.NewFolderService(folderRepo)
+	shareService := service.NewShareService(shareRepo, fileRepo, folderRepo, objectStorage, "test-secret", 7*24*time.Hour)
+	recycleService := service.NewRecycleBinService(fileRepo, folderRepo, recycleRepo, storageRepo, objectStorage, 720*time.Hour)
 	teamService := service.NewTeamService(
-		teamRepo, userRepo, fileRepo, folderRepo, fileService, folderService, activityRepo,
+		teamRepo, userRepo, fileRepo, folderRepo, searchRepo, fileService, folderService,
+		recycleService, shareService, activityRepo,
 	)
 
 	space, err := teamService.CreateSpace(ctx, owner, "Engineering", "Shared engineering documents")
@@ -75,6 +83,11 @@ func TestTeamSpacesIntegration(t *testing.T) {
 	rootID, err := uuid.Parse(*space.RootFolderID)
 	if err != nil {
 		t.Fatalf("parse root ID: %v", err)
+	}
+	listedSpaces, listedTotal, err := teamService.ListSpaces(ctx, owner, 0, 20)
+	if err != nil || listedTotal != 1 || len(listedSpaces) != 1 ||
+		listedSpaces[0].ID != space.ID || listedSpaces[0].Name != "Engineering" || listedSpaces[0].Role != "owner" {
+		t.Fatalf("owner space list = %+v (total %d), err %v", listedSpaces, listedTotal, err)
 	}
 
 	editorMember, err := teamService.AddMember(ctx, owner, spaceID, fmt.Sprintf("team_editor_%d@example.com", suffix), model.TeamRoleEditor)
@@ -185,6 +198,115 @@ func TestTeamSpacesIntegration(t *testing.T) {
 	}
 	if _, total, err := teamService.ListFolders(ctx, viewer, spaceID, &restrictedID, 0, 20); err != nil || total != 0 {
 		t.Fatalf("viewer restricted folder = total %d, err %v", total, err)
+	}
+
+	// P4-0: team search, media, usage, recycle, and share management.
+	viewerResults, total, err := teamService.Search(ctx, viewer, spaceID, service.SearchInput{
+		Query: "architecture", Type: "all", Sort: "name", Order: "asc", Offset: 0, Limit: 20,
+	})
+	if err != nil || total == 0 || len(viewerResults) == 0 {
+		t.Fatalf("viewer team search = (%d results, total %d), err %v", len(viewerResults), total, err)
+	}
+	for _, result := range viewerResults {
+		if result.SpaceID == nil || *result.SpaceID != spaceID.String() {
+			t.Fatalf("team search result missing space ID: %+v", result)
+		}
+	}
+
+	editorResults, _, err := teamService.Search(ctx, editor, spaceID, service.SearchInput{
+		Query: "Viewer only", Type: "folder", Offset: 0, Limit: 20,
+	})
+	if err != nil || len(editorResults) != 0 {
+		t.Fatalf("editor restricted search = (%d results), err %v", len(editorResults), err)
+	}
+	viewerResults, _, err = teamService.Search(ctx, viewer, spaceID, service.SearchInput{
+		Query: "Viewer only", Type: "folder", Offset: 0, Limit: 20,
+	})
+	if err != nil || len(viewerResults) != 1 || viewerResults[0].ID != restrictedID {
+		t.Fatalf("viewer restricted search = %+v, err %v", viewerResults, err)
+	}
+	if _, _, err := teamService.Search(ctx, outsider, spaceID, service.SearchInput{
+		Query: "architecture", Offset: 0, Limit: 20,
+	}); !errors.Is(err, model.ErrNotFound) {
+		t.Fatalf("expected outsider team search rejection, got %v", err)
+	}
+
+	png, err := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
+	if err != nil {
+		t.Fatalf("decode PNG: %v", err)
+	}
+	image, err := teamService.Upload(ctx, editor, spaceID, &projectsID, "team-photo.png", bytes.NewReader(png), int64(len(png)))
+	if err != nil {
+		t.Fatalf("editor upload team image: %v", err)
+	}
+	media, mediaTotal, err := teamService.ListMedia(ctx, viewer, spaceID, "image", 0, 20)
+	if err != nil || mediaTotal != 1 || len(media) != 1 || media[0].ID != image.ID {
+		t.Fatalf("team media = (%d items, total %d), err %v", len(media), mediaTotal, err)
+	}
+
+	pendingKey, _, err := fileService.ReserveTeamUpload(ctx, owner, spaceID, 7)
+	if err != nil {
+		t.Fatalf("reserve team upload: %v", err)
+	}
+	usage, err = teamService.Storage(ctx, viewer, spaceID)
+	if err != nil || usage.PendingBytes != 7 {
+		t.Fatalf("team usage pending = %+v, err %v", usage, err)
+	}
+	fileService.ReleaseUpload(ctx, pendingKey, false)
+
+	if err := teamService.DeleteFile(ctx, editor, spaceID, image.ID); err != nil {
+		t.Fatalf("editor delete team image: %v", err)
+	}
+	if _, _, err := teamService.ListDeletedFiles(ctx, viewer, spaceID, 0, 20); !errors.Is(err, model.ErrForbidden) {
+		t.Fatalf("expected viewer recycle rejection, got %v", err)
+	}
+	deletedFiles, deletedTotal, err := teamService.ListDeletedFiles(ctx, editor, spaceID, 0, 20)
+	if err != nil || deletedTotal != 1 || len(deletedFiles) != 1 || deletedFiles[0].ID != image.ID {
+		t.Fatalf("deleted team files = (%d items, total %d), err %v", len(deletedFiles), deletedTotal, err)
+	}
+	if _, err := teamService.RestoreFile(ctx, editor, spaceID, image.ID); err != nil {
+		t.Fatalf("editor restore team image: %v", err)
+	}
+
+	trashFolder, err := teamService.CreateFolder(ctx, owner, spaceID, "Trash folder", &rootID)
+	if err != nil {
+		t.Fatalf("owner create trash folder: %v", err)
+	}
+	trashFolderID, err := uuid.Parse(trashFolder.ID)
+	if err != nil {
+		t.Fatalf("parse trash folder ID: %v", err)
+	}
+	if err := teamService.DeleteFolder(ctx, owner, spaceID, trashFolderID); err != nil {
+		t.Fatalf("owner delete trash folder: %v", err)
+	}
+	deletedFolders, deletedFolderTotal, err := teamService.ListDeletedFolders(ctx, editor, spaceID, 0, 20)
+	if err != nil || deletedFolderTotal != 1 || len(deletedFolders) != 1 || deletedFolders[0].ID != trashFolderID.String() {
+		t.Fatalf("deleted team folders = (%d items, total %d), err %v", len(deletedFolders), deletedFolderTotal, err)
+	}
+	if _, err := teamService.RestoreFolder(ctx, editor, spaceID, trashFolderID); err != nil {
+		t.Fatalf("editor restore trash folder: %v", err)
+	}
+	if _, err := teamService.Purge(ctx, viewer, spaceID, image.ID, model.ResourceTypeFile); !errors.Is(err, model.ErrForbidden) {
+		t.Fatalf("expected viewer purge rejection, got %v", err)
+	}
+
+	share, err := teamService.CreateShare(ctx, owner, spaceID, service.TeamShareInput{
+		ResourceType: model.ResourceTypeFolder, ResourceID: projectsID,
+	})
+	if err != nil {
+		t.Fatalf("owner create team share: %v", err)
+	}
+	if _, err := teamService.CreateShare(ctx, editor, spaceID, service.TeamShareInput{
+		ResourceType: model.ResourceTypeFolder, ResourceID: projectsID,
+	}); !errors.Is(err, model.ErrForbidden) {
+		t.Fatalf("expected editor share rejection, got %v", err)
+	}
+	shares, err := teamService.ListShares(ctx, owner, spaceID)
+	if err != nil || len(shares) != 1 || shares[0].ID != share.ID {
+		t.Fatalf("team shares = %+v, err %v", shares, err)
+	}
+	if err := teamService.RevokeShare(ctx, owner, spaceID, share.ID); err != nil {
+		t.Fatalf("owner revoke team share: %v", err)
 	}
 
 	if err := teamService.RemoveMember(ctx, owner, spaceID, editor); err != nil {

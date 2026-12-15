@@ -100,6 +100,10 @@ func (s *RecycleBinService) Purge(ctx context.Context, userID, id uuid.UUID, kin
 	return pending, nil
 }
 
+func (s *RecycleBinService) Expiration(deletedAt *time.Time) *string {
+	return s.expiration(deletedAt)
+}
+
 func (s *RecycleBinService) expiration(deletedAt *time.Time) *string {
 	if deletedAt == nil {
 		return nil

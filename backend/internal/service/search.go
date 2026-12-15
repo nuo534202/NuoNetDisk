@@ -38,6 +38,7 @@ type SearchInput struct {
 
 type SearchResultDTO struct {
 	Type           string     `json:"type"`
+	SpaceID        *string    `json:"space_id,omitempty"`
 	ID             uuid.UUID  `json:"id"`
 	Name           string     `json:"name"`
 	Size           *int64     `json:"size"`
@@ -48,57 +49,59 @@ type SearchResultDTO struct {
 	UpdatedAt      string     `json:"updated_at"`
 }
 
-func (s *SearchService) Search(ctx context.Context, userID uuid.UUID, input SearchInput) ([]SearchResultDTO, int, error) {
-	query := strings.TrimSpace(input.Query)
-	if len(query) > maxSearchQueryLength {
-		return nil, 0, model.ErrInvalidInput
+func validateSearchInput(input *SearchInput) error {
+	if len(strings.TrimSpace(input.Query)) > maxSearchQueryLength {
+		return model.ErrInvalidInput
 	}
-
 	switch input.Type {
 	case "":
 		input.Type = "all"
 	case "all", "file", "folder":
 	default:
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
-
 	switch input.Category {
 	case "", "image", "video", "audio", "document", "archive", "other":
 	default:
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
-
 	switch input.Sort {
 	case "":
 		input.Sort = "name"
 	case "name", "size", "created_at", "updated_at":
 	default:
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
-
 	switch input.Order {
 	case "":
 		input.Order = "asc"
 	case "asc", "desc":
 	default:
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
-
 	if input.SizeMin != nil && *input.SizeMin < 0 {
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
 	if input.SizeMax != nil && *input.SizeMax < 0 {
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
 	if input.SizeMin != nil && input.SizeMax != nil && *input.SizeMin > *input.SizeMax {
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
 	if input.UpdatedAfter != nil && input.UpdatedBefore != nil && input.UpdatedAfter.After(*input.UpdatedBefore) {
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
 	if input.Offset < 0 || input.Limit < 1 || input.Limit > 100 {
-		return nil, 0, model.ErrInvalidInput
+		return model.ErrInvalidInput
 	}
+	return nil
+}
+
+func (s *SearchService) Search(ctx context.Context, userID uuid.UUID, input SearchInput) ([]SearchResultDTO, int, error) {
+	if err := validateSearchInput(&input); err != nil {
+		return nil, 0, err
+	}
+	query := strings.TrimSpace(input.Query)
 
 	hasFilters := input.Type != "all" || input.Category != "" ||
 		input.SizeMin != nil || input.SizeMax != nil ||

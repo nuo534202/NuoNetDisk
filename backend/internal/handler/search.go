@@ -19,12 +19,7 @@ func NewSearchHandler(searchService *service.SearchService) *SearchHandler {
 	return &SearchHandler{searchService: searchService}
 }
 
-func (h *SearchHandler) Search(c *gin.Context) {
-	userID := getUserID(c)
-	if userID == nil {
-		return
-	}
-
+func parseSearchInput(c *gin.Context) (service.SearchInput, bool) {
 	pagination := httputil.ParsePagination(c)
 	input := service.SearchInput{
 		Query:    c.Query("q"),
@@ -40,7 +35,7 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		size, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
 			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid size_min")
-			return
+			return input, false
 		}
 		input.SizeMin = &size
 	}
@@ -48,7 +43,7 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		size, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
 			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid size_max")
-			return
+			return input, false
 		}
 		input.SizeMax = &size
 	}
@@ -56,7 +51,7 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		parsed, err := time.Parse(time.RFC3339, value)
 		if err != nil {
 			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid updated_after")
-			return
+			return input, false
 		}
 		input.UpdatedAfter = &parsed
 	}
@@ -64,17 +59,27 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		parsed, err := time.Parse(time.RFC3339, value)
 		if err != nil {
 			httputil.RespondError(c, http.StatusBadRequest, "INVALID_INPUT", "Invalid updated_before")
-			return
+			return input, false
 		}
 		input.UpdatedBefore = &parsed
 	}
+	return input, true
+}
 
+func (h *SearchHandler) Search(c *gin.Context) {
+	userID := getUserID(c)
+	if userID == nil {
+		return
+	}
+	input, ok := parseSearchInput(c)
+	if !ok {
+		return
+	}
 	results, total, err := h.searchService.Search(c.Request.Context(), *userID, input)
 	if err != nil {
 		httputil.RespondServiceError(c, err)
 		return
 	}
-
 	httputil.RespondJSON(c, http.StatusOK, gin.H{
 		"items":    results,
 		"total":    total,

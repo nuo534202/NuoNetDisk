@@ -32,6 +32,8 @@ const actionLabels: Record<string, string> = {
   team_download: "Downloaded from a team space",
   team_preview: "Previewed in a team space",
   team_version_download: "Downloaded a team file version",
+  team_restore: "Restored a team item",
+  team_purge: "Permanently deleted a team item",
 };
 
 export default function ActivityPage({ admin }: { admin?: boolean }) {

@@ -631,3 +631,239 @@ func queryFolderID(c *gin.Context, names ...string) (*uuid.UUID, bool) {
 	}
 	return &id, true
 }
+
+func (h *TeamHandler) Search(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	input, valid := parseSearchInput(c)
+	if !valid {
+		return
+	}
+	items, total, err := h.teamService.Search(c.Request.Context(), actor, spaceID, input)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, gin.H{
+		"items": items, "total": total, "offset": input.Offset, "limit": input.Limit,
+		"has_more": input.Offset+len(items) < total,
+	})
+}
+
+func (h *TeamHandler) ListMedia(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	offset, limit, ok := pageParams(c)
+	if !ok {
+		return
+	}
+	items, total, err := h.teamService.ListMedia(c.Request.Context(), actor, spaceID, c.Query("type"), offset, limit)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, gin.H{
+		"items": items, "total": total, "offset": offset, "limit": limit,
+		"has_more": offset+len(items) < total,
+	})
+}
+
+func (h *TeamHandler) Storage(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	result, err := h.teamService.Storage(c.Request.Context(), actor, spaceID)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, result)
+}
+
+func (h *TeamHandler) ListDeletedFiles(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	offset, limit, ok := pageParams(c)
+	if !ok {
+		return
+	}
+	items, total, err := h.teamService.ListDeletedFiles(c.Request.Context(), actor, spaceID, offset, limit)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, gin.H{
+		"items": items, "total": total, "offset": offset, "limit": limit,
+		"has_more": offset+len(items) < total,
+	})
+}
+
+func (h *TeamHandler) ListDeletedFolders(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	offset, limit, ok := pageParams(c)
+	if !ok {
+		return
+	}
+	items, total, err := h.teamService.ListDeletedFolders(c.Request.Context(), actor, spaceID, offset, limit)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, gin.H{
+		"items": items, "total": total, "offset": offset, "limit": limit,
+		"has_more": offset+len(items) < total,
+	})
+}
+
+func (h *TeamHandler) RestoreFile(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	fileID, ok := parsePathID(c, "fileId")
+	if !ok {
+		return
+	}
+	result, err := h.teamService.RestoreFile(c.Request.Context(), actor, spaceID, fileID)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, result)
+}
+
+func (h *TeamHandler) RestoreFolder(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	folderID, ok := parsePathID(c, "folderId")
+	if !ok {
+		return
+	}
+	result, err := h.teamService.RestoreFolder(c.Request.Context(), actor, spaceID, folderID)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, result)
+}
+
+func (h *TeamHandler) PurgeFile(c *gin.Context) {
+	h.purge(c, "fileId", model.ResourceTypeFile)
+}
+
+func (h *TeamHandler) PurgeFolder(c *gin.Context) {
+	h.purge(c, "folderId", model.ResourceTypeFolder)
+}
+
+func (h *TeamHandler) purge(c *gin.Context, parameter string, kind model.ResourceType) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	if c.Query("confirm") != "true" {
+		httputil.RespondServiceError(c, model.ErrInvalidInput)
+		return
+	}
+	id, ok := parsePathID(c, parameter)
+	if !ok {
+		return
+	}
+	pending, err := h.teamService.Purge(c.Request.Context(), actor, spaceID, id, kind)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	if pending {
+		httputil.RespondJSON(c, http.StatusAccepted, gin.H{"pending": true})
+		return
+	}
+	c.Status(http.StatusNoContent)
+}
+
+func (h *TeamHandler) ListShares(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	items, err := h.teamService.ListShares(c.Request.Context(), actor, spaceID)
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusOK, gin.H{"items": items, "total": len(items)})
+}
+
+func (h *TeamHandler) CreateShare(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	var req createShareRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httputil.RespondServiceError(c, model.ErrInvalidInput)
+		return
+	}
+	if req.Permission != string(model.SharePermissionRead) {
+		httputil.RespondServiceError(c, model.ErrInvalidInput)
+		return
+	}
+	resourceID, err := uuid.Parse(req.ResourceID)
+	if err != nil {
+		httputil.RespondServiceError(c, model.ErrInvalidInput)
+		return
+	}
+	var resourceType model.ResourceType
+	switch req.ResourceType {
+	case string(model.ResourceTypeFile):
+		resourceType = model.ResourceTypeFile
+	case string(model.ResourceTypeFolder):
+		resourceType = model.ResourceTypeFolder
+	default:
+		httputil.RespondServiceError(c, model.ErrInvalidInput)
+		return
+	}
+	password := ""
+	if req.Password != nil {
+		password = *req.Password
+	}
+	result, err := h.teamService.CreateShare(c.Request.Context(), actor, spaceID, service.TeamShareInput{
+		ResourceType: resourceType,
+		ResourceID:   resourceID,
+		ExpiresAt:    req.ExpiresAt,
+		Password:     password,
+		MaxDownloads: req.MaxDownloads,
+	})
+	if err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	httputil.RespondJSON(c, http.StatusCreated, result)
+}
+
+func (h *TeamHandler) RevokeShare(c *gin.Context) {
+	actor, spaceID, ok := actorAndSpace(c)
+	if !ok {
+		return
+	}
+	shareID, ok := parsePathID(c, "shareId")
+	if !ok {
+		return
+	}
+	if err := h.teamService.RevokeShare(c.Request.Context(), actor, spaceID, shareID); err != nil {
+		httputil.RespondServiceError(c, err)
+		return
+	}
+	c.Status(http.StatusNoContent)
+}

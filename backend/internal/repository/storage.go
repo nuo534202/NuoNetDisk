@@ -73,6 +73,14 @@ func (r *StorageRepository) SetQuota(ctx context.Context, userID uuid.UUID, byte
 }
 
 func (r *StorageRepository) Reserve(ctx context.Context, userID uuid.UUID, key string, size int64, upTo bool) (int64, error) {
+	return r.reserve(ctx, userID, nil, key, size, upTo)
+}
+
+func (r *StorageRepository) ReserveForSpace(ctx context.Context, userID, spaceID uuid.UUID, key string, size int64, upTo bool) (int64, error) {
+	return r.reserve(ctx, userID, &spaceID, key, size, upTo)
+}
+
+func (r *StorageRepository) reserve(ctx context.Context, userID uuid.UUID, spaceID *uuid.UUID, key string, size int64, upTo bool) (int64, error) {
 	err := withUserWrite(ctx, r.pool, userID, func(tx pgx.Tx) error {
 		usage, err := getUsage(ctx, tx, userID)
 		if err != nil {
@@ -86,8 +94,8 @@ func (r *StorageRepository) Reserve(ctx context.Context, userID uuid.UUID, key s
 			size = min(size, available)
 		}
 		_, err = tx.Exec(ctx, `
-			INSERT INTO pending_objects (object_key, user_id, size, cleanup_after)
-			VALUES ($1, $2, $3, NOW() + INTERVAL '1 hour')`, key, userID, size)
+			INSERT INTO pending_objects (object_key, user_id, space_id, size, cleanup_after)
+			VALUES ($1, $2, $3, $4, NOW() + INTERVAL '1 hour')`, key, userID, spaceID, size)
 		return err
 	})
 	return size, err

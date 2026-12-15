@@ -120,6 +120,7 @@ export interface UnlockShareResponse {
 export interface SearchResultItem {
   type: "file" | "folder";
   id: string;
+  space_id?: string;
   name: string;
   size: number | null;
   mime_type?: string;
@@ -308,6 +309,9 @@ export interface TeamFolder {
   parent_folder_id: string | null;
   is_team_root: boolean;
   inherit_permissions: boolean;
+  is_deleted: boolean;
+  deleted_at: string | null;
+  expires_at: string | null;
   created_at: string;
   updated_at: string;
 }

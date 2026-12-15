@@ -118,7 +118,7 @@ export default function TeamMembersPage() {
       {space?.role === "owner" && (
         <section className={styles.panel}>
           <h2>Add a member</h2>
-          <form onSubmit={addMember}>
+          <form className={styles.inlineForm} onSubmit={addMember}>
             <label>
               Email
               <input

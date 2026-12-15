@@ -121,9 +121,9 @@ func (r *TeamRepository) ListSpaces(ctx context.Context, userID uuid.UUID, offse
 	spaces := make([]model.TeamSpace, 0)
 	roles := make([]model.TeamRole, 0)
 	for rows.Next() {
-		space := &model.TeamSpace{}
 		role := model.TeamRole("")
-		if _, err := scanTeamSpace(rows, &role); err != nil {
+		space, err := scanTeamSpace(rows, &role)
+		if err != nil {
 			return nil, nil, 0, err
 		}
 		spaces = append(spaces, *space)
@@ -462,4 +462,183 @@ func (r *TeamRepository) SetFolderPermissions(ctx context.Context, owner uuid.UU
 		}
 		return nil
 	})
+}
+
+func (r *TeamRepository) ListAllFolders(ctx context.Context, spaceID uuid.UUID) ([]*model.Folder, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+teamFolderColumns+`
+		FROM folders
+		WHERE space_id = $1 AND NOT is_deleted
+		ORDER BY name`, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	folders := make([]*model.Folder, 0)
+	for rows.Next() {
+		folder, err := scanTeamFolder(rows)
+		if err != nil {
+			return nil, err
+		}
+		folders = append(folders, folder)
+	}
+	return folders, rows.Err()
+}
+
+func (r *TeamRepository) ListFolderPermissionsForUser(ctx context.Context, spaceID, userID uuid.UUID) ([]model.TeamFolderPermission, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.folder_id, p.user_id, p.role, p.created_at, p.updated_at
+		FROM team_folder_permissions p
+		JOIN folders f ON f.id = p.folder_id
+		WHERE f.space_id = $1 AND p.user_id = $2
+		ORDER BY p.created_at, p.folder_id`, spaceID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	permissions := make([]model.TeamFolderPermission, 0)
+	for rows.Next() {
+		permission := model.TeamFolderPermission{}
+		if err := rows.Scan(&permission.FolderID, &permission.UserID, &permission.Role,
+			&permission.CreatedAt, &permission.UpdatedAt); err != nil {
+			return nil, err
+		}
+		permissions = append(permissions, permission)
+	}
+	return permissions, rows.Err()
+}
+
+func (r *TeamRepository) Usage(ctx context.Context, spaceID uuid.UUID) (model.StorageUsage, error) {
+	usage := model.StorageUsage{}
+	err := r.pool.QueryRow(ctx, `
+		SELECT
+		    COALESCE((SELECT SUM(f.size)
+		      FROM files f JOIN folders fo ON fo.id = f.parent_folder_id
+		      WHERE fo.space_id = s.id AND f.user_id = s.owner_user_id AND NOT f.is_deleted), 0)::bigint,
+		    COALESCE((SELECT SUM(v.size)
+		      FROM file_versions v
+		      JOIN files f ON f.id = v.file_id
+		      JOIN folders fo ON fo.id = f.parent_folder_id
+		      WHERE fo.space_id = s.id AND f.user_id = s.owner_user_id AND NOT f.is_deleted), 0)::bigint,
+		    COALESCE((SELECT SUM(f.size)
+		      FROM files f JOIN folders fo ON fo.id = f.parent_folder_id
+		      WHERE fo.space_id = s.id AND f.user_id = s.owner_user_id AND f.is_deleted), 0)::bigint +
+		    COALESCE((SELECT SUM(v.size)
+		      FROM file_versions v
+		      JOIN files f ON f.id = v.file_id
+		      JOIN folders fo ON fo.id = f.parent_folder_id
+		      WHERE fo.space_id = s.id AND f.user_id = s.owner_user_id AND f.is_deleted), 0)::bigint,
+		    COALESCE((SELECT SUM(size) FROM pending_objects WHERE space_id = s.id), 0)::bigint
+		FROM team_spaces s WHERE s.id = $1`, spaceID).
+		Scan(&usage.ActiveBytes, &usage.HistoryBytes, &usage.TrashBytes, &usage.PendingBytes)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return usage, model.ErrNotFound
+	}
+	if err != nil {
+		return usage, err
+	}
+	usage.QuotaBytes = nil
+	usage.UsedBytes = usage.ActiveBytes + usage.HistoryBytes + usage.TrashBytes + usage.PendingBytes
+	return usage, nil
+}
+
+func (r *TeamRepository) ListDeletedFolders(ctx context.Context, spaceID uuid.UUID, offset, limit int) ([]*model.Folder, int, error) {
+	var total int
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM folders WHERE space_id = $1 AND is_deleted`, spaceID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+teamFolderColumns+`
+		FROM folders
+		WHERE space_id = $1 AND is_deleted
+		ORDER BY deleted_at DESC, id DESC
+		OFFSET $2 LIMIT $3`, spaceID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	folders := make([]*model.Folder, 0)
+	for rows.Next() {
+		folder, err := scanTeamFolder(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		folders = append(folders, folder)
+	}
+	return folders, total, rows.Err()
+}
+
+func (r *TeamRepository) GetDeletedFolder(ctx context.Context, spaceID, folderID uuid.UUID) (*model.Folder, error) {
+	return scanTeamFolder(r.pool.QueryRow(ctx, `
+		SELECT `+teamFolderColumns+`
+		FROM folders WHERE id = $1 AND space_id = $2 AND is_deleted`, folderID, spaceID))
+}
+
+func (r *TeamRepository) ListDeletedFiles(ctx context.Context, spaceID uuid.UUID, offset, limit int) ([]*model.File, int, error) {
+	var total int
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM files f JOIN folders fo ON fo.id = f.parent_folder_id
+		WHERE fo.space_id = $1 AND f.user_id = (SELECT owner_user_id FROM team_spaces WHERE id = $1)
+		  AND f.is_deleted`, spaceID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT f.id, f.user_id, f.name, f.object_key, f.size, f.mime_type, f.sha256_hash,
+		       f.parent_folder_id, f.is_deleted, f.deleted_at, f.version, f.created_at, f.updated_at
+		FROM files f JOIN folders fo ON fo.id = f.parent_folder_id
+		WHERE fo.space_id = $1 AND f.user_id = (SELECT owner_user_id FROM team_spaces WHERE id = $1)
+		  AND f.is_deleted
+		ORDER BY f.deleted_at DESC, f.id DESC
+		OFFSET $2 LIMIT $3`, spaceID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	files := make([]*model.File, 0)
+	for rows.Next() {
+		file, err := scanFile(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		files = append(files, file)
+	}
+	return files, total, rows.Err()
+}
+
+func (r *TeamRepository) GetDeletedFile(ctx context.Context, spaceID, fileID uuid.UUID) (*model.File, error) {
+	return scanFile(r.pool.QueryRow(ctx, `
+		SELECT f.id, f.user_id, f.name, f.object_key, f.size, f.mime_type, f.sha256_hash,
+		       f.parent_folder_id, f.is_deleted, f.deleted_at, f.version, f.created_at, f.updated_at
+		FROM files f JOIN folders fo ON fo.id = f.parent_folder_id
+		WHERE f.id = $1 AND fo.space_id = $2
+		  AND f.user_id = (SELECT owner_user_id FROM team_spaces WHERE id = $2)
+		  AND f.is_deleted`, fileID, spaceID))
+}
+
+func (r *TeamRepository) ListAllFoldersIncludingDeleted(ctx context.Context, spaceID uuid.UUID) ([]*model.Folder, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+teamFolderColumns+`
+		FROM folders
+		WHERE space_id = $1
+		ORDER BY name`, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	folders := make([]*model.Folder, 0)
+	for rows.Next() {
+		folder, err := scanTeamFolder(rows)
+		if err != nil {
+			return nil, err
+		}
+		folders = append(folders, folder)
+	}
+	return folders, rows.Err()
 }

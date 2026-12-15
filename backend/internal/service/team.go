@@ -19,8 +19,11 @@ type TeamService struct {
 	userRepo      *repository.UserRepository
 	fileRepo      *repository.FileRepository
 	folderRepo    *repository.FolderRepository
+	searchRepo    *repository.SearchRepository
 	fileService   *FileService
 	folderService *FolderService
+	recycleBin    *RecycleBinService
+	shareService  *ShareService
 	activity      *repository.ActivityRepository
 }
 
@@ -29,13 +32,17 @@ func NewTeamService(
 	userRepo *repository.UserRepository,
 	fileRepo *repository.FileRepository,
 	folderRepo *repository.FolderRepository,
+	searchRepo *repository.SearchRepository,
 	fileService *FileService,
 	folderService *FolderService,
+	recycleBin *RecycleBinService,
+	shareService *ShareService,
 	activity *repository.ActivityRepository,
 ) *TeamService {
 	return &TeamService{
 		teamRepo: teamRepo, userRepo: userRepo, fileRepo: fileRepo, folderRepo: folderRepo,
-		fileService: fileService, folderService: folderService, activity: activity,
+		searchRepo: searchRepo, fileService: fileService, folderService: folderService,
+		recycleBin: recycleBin, shareService: shareService, activity: activity,
 	}
 }
 
@@ -57,6 +64,9 @@ type TeamFolderDTO struct {
 	ParentFolderID     *string `json:"parent_folder_id"`
 	IsTeamRoot         bool    `json:"is_team_root"`
 	InheritPermissions bool    `json:"inherit_permissions"`
+	IsDeleted          bool    `json:"is_deleted"`
+	DeletedAt          *string `json:"deleted_at,omitempty"`
+	ExpiresAt          *string `json:"expires_at,omitempty"`
 	CreatedAt          string  `json:"created_at"`
 	UpdatedAt          string  `json:"updated_at"`
 }
@@ -423,7 +433,7 @@ func (s *TeamService) Upload(ctx context.Context, actor, spaceID uuid.UUID, pare
 	if err != nil {
 		return nil, err
 	}
-	key, _, err := s.fileService.ReserveUpload(ctx, space.OwnerUserID, size, false)
+	key, _, err := s.fileService.ReserveTeamUpload(ctx, space.OwnerUserID, spaceID, size)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +522,7 @@ func (s *TeamService) UploadVersion(ctx context.Context, actor, spaceID, fileID 
 	if err != nil {
 		return nil, err
 	}
-	key, _, err := s.fileService.ReserveUpload(ctx, space.OwnerUserID, size, false)
+	key, _, err := s.fileService.ReserveTeamUpload(ctx, space.OwnerUserID, spaceID, size)
 	if err != nil {
 		return nil, err
 	}
@@ -671,11 +681,16 @@ func teamFolderToDTO(folder *model.Folder) TeamFolderDTO {
 	dto := TeamFolderDTO{
 		ID: folder.ID.String(), Name: folder.Name,
 		IsTeamRoot: folder.IsTeamRoot, InheritPermissions: folder.InheritPermissions,
+		IsDeleted: folder.IsDeleted,
 		CreatedAt: folder.CreatedAt.Format(time.RFC3339), UpdatedAt: folder.UpdatedAt.Format(time.RFC3339),
 	}
 	if folder.ParentFolderID != nil {
 		id := folder.ParentFolderID.String()
 		dto.ParentFolderID = &id
+	}
+	if folder.DeletedAt != nil {
+		value := folder.DeletedAt.Format(time.RFC3339)
+		dto.DeletedAt = &value
 	}
 	return dto
 }
@@ -693,4 +708,417 @@ func pageSlice(length, offset, limit int) (start, end int) {
 	start = min(offset, length)
 	end = min(start+limit, length)
 	return start, end
+}
+
+func (s *TeamService) Search(ctx context.Context, actor, spaceID uuid.UUID, input SearchInput) ([]SearchResultDTO, int, error) {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := validateSearchInput(&input); err != nil {
+		return nil, 0, err
+	}
+	visible, ids, err := s.visibleFolderIDs(ctx, spaceID, actor, role, model.TeamRoleViewer)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	rows, total, err := s.searchRepo.SearchTeam(ctx, repository.SearchParams{
+		UserID:        space.OwnerUserID,
+		FolderIDs:     ids,
+		Query:         strings.TrimSpace(input.Query),
+		ItemType:      input.Type,
+		Category:      input.Category,
+		SizeMin:       input.SizeMin,
+		SizeMax:       input.SizeMax,
+		UpdatedAfter:  input.UpdatedAfter,
+		UpdatedBefore: input.UpdatedBefore,
+		Sort:          input.Sort,
+		Order:         input.Order,
+		Offset:        input.Offset,
+		Limit:         input.Limit,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+
+	parentIDs := make([]uuid.UUID, 0, len(rows))
+	seenParents := make(map[uuid.UUID]struct{})
+	for _, row := range rows {
+		if row.ParentFolderID == nil {
+			continue
+		}
+		if _, exists := seenParents[*row.ParentFolderID]; exists {
+			continue
+		}
+		seenParents[*row.ParentFolderID] = struct{}{}
+		parentIDs = append(parentIDs, *row.ParentFolderID)
+	}
+	paths, err := s.folderRepo.GetFolderPaths(ctx, space.OwnerUserID, parentIDs)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	spaceIDValue := spaceID.String()
+	results := make([]SearchResultDTO, len(rows))
+	for i, row := range rows {
+		location := "Team space"
+		if row.ParentFolderID != nil {
+			if _, canSeeParent := visible[*row.ParentFolderID]; canSeeParent {
+				if path := paths[*row.ParentFolderID]; path != "" {
+					location = path
+				}
+			} else {
+				location = "Restricted location"
+			}
+		}
+		mimeType := ""
+		if row.MimeType != nil {
+			mimeType = *row.MimeType
+		}
+		results[i] = SearchResultDTO{
+			Type: row.ItemType, SpaceID: &spaceIDValue, ID: row.ID, Name: row.Name,
+			Size: row.Size, MimeType: mimeType, ParentFolderID: row.ParentFolderID,
+			Location: location, CreatedAt: row.CreatedAt.Format(time.RFC3339),
+			UpdatedAt: row.UpdatedAt.Format(time.RFC3339),
+		}
+	}
+	return results, total, nil
+}
+
+func (s *TeamService) ListMedia(ctx context.Context, actor, spaceID uuid.UUID, mediaType string, offset, limit int) ([]FileDTO, int, error) {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	_, ids, err := s.visibleFolderIDs(ctx, spaceID, actor, role, model.TeamRoleViewer)
+	if err != nil {
+		return nil, 0, err
+	}
+	files, total, err := s.fileRepo.ListTeamMedia(ctx, space.OwnerUserID, ids, mediaType, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	dtos := make([]FileDTO, len(files))
+	for i, file := range files {
+		dtos[i] = fileToDTO(file)
+	}
+	return dtos, total, nil
+}
+
+func (s *TeamService) Storage(ctx context.Context, actor, spaceID uuid.UUID) (model.StorageUsage, error) {
+	if _, _, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor); err != nil {
+		return model.StorageUsage{}, err
+	}
+	return s.teamRepo.Usage(ctx, spaceID)
+}
+
+func (s *TeamService) ListDeletedFiles(ctx context.Context, actor, spaceID uuid.UUID, offset, limit int) ([]FileDTO, int, error) {
+	_, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !role.AtLeast(model.TeamRoleEditor) {
+		return nil, 0, model.ErrForbidden
+	}
+	files, total, err := s.teamRepo.ListDeletedFiles(ctx, spaceID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	dtos := make([]FileDTO, len(files))
+	for i, file := range files {
+		dtos[i] = fileToDTO(file)
+		dtos[i].ExpiresAt = s.recycleBin.Expiration(file.DeletedAt)
+	}
+	return dtos, total, nil
+}
+
+func (s *TeamService) ListDeletedFolders(ctx context.Context, actor, spaceID uuid.UUID, offset, limit int) ([]TeamFolderDTO, int, error) {
+	_, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !role.AtLeast(model.TeamRoleEditor) {
+		return nil, 0, model.ErrForbidden
+	}
+	folders, total, err := s.teamRepo.ListDeletedFolders(ctx, spaceID, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	dtos := make([]TeamFolderDTO, len(folders))
+	for i, folder := range folders {
+		dtos[i] = teamFolderToDTO(folder)
+		dtos[i].ExpiresAt = s.recycleBin.Expiration(folder.DeletedAt)
+	}
+	return dtos, total, nil
+}
+
+func (s *TeamService) RestoreFile(ctx context.Context, actor, spaceID, fileID uuid.UUID) (*FileDTO, error) {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, err
+	}
+	if !role.AtLeast(model.TeamRoleEditor) {
+		return nil, model.ErrForbidden
+	}
+	deleted, err := s.teamRepo.GetDeletedFile(ctx, spaceID, fileID)
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.recycleBin.RestoreFile(ctx, fileID, space.OwnerUserID)
+	if err != nil {
+		return nil, err
+	}
+	s.activity.Record(ctx, model.DriveActivity{
+		UserID: actor, Action: "team_restore", ResourceType: "file",
+		ResourceID: &fileID, ResourceName: deleted.Name,
+	})
+	return result, nil
+}
+
+func (s *TeamService) RestoreFolder(ctx context.Context, actor, spaceID, folderID uuid.UUID) (*TeamFolderDTO, error) {
+	_, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, err
+	}
+	if !role.AtLeast(model.TeamRoleEditor) {
+		return nil, model.ErrForbidden
+	}
+	deleted, err := s.teamRepo.GetDeletedFolder(ctx, spaceID, folderID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.recycleBin.RestoreFolder(ctx, folderID, deleted.UserID); err != nil {
+		return nil, err
+	}
+	restored, err := s.teamRepo.GetFolder(ctx, spaceID, folderID)
+	if err != nil {
+		return nil, err
+	}
+	s.activity.Record(ctx, model.DriveActivity{
+		UserID: actor, Action: "team_restore", ResourceType: "folder",
+		ResourceID: &folderID, ResourceName: deleted.Name,
+	})
+	dto := teamFolderToDTO(restored)
+	return &dto, nil
+}
+
+func (s *TeamService) Purge(ctx context.Context, actor, spaceID, id uuid.UUID, kind model.ResourceType) (bool, error) {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return false, err
+	}
+	if role != model.TeamRoleOwner {
+		return false, model.ErrForbidden
+	}
+	var name string
+	switch kind {
+	case model.ResourceTypeFile:
+		item, err := s.teamRepo.GetDeletedFile(ctx, spaceID, id)
+		if err != nil {
+			return false, err
+		}
+		name = item.Name
+	case model.ResourceTypeFolder:
+		item, err := s.teamRepo.GetDeletedFolder(ctx, spaceID, id)
+		if err != nil {
+			return false, err
+		}
+		name = item.Name
+	default:
+		return false, model.ErrInvalidInput
+	}
+	pending, err := s.recycleBin.Purge(ctx, space.OwnerUserID, id, kind)
+	if err != nil {
+		return false, err
+	}
+	s.activity.Record(ctx, model.DriveActivity{
+		UserID: actor, Action: "team_purge", ResourceType: string(kind),
+		ResourceID: &id, ResourceName: name,
+	})
+	return pending, nil
+}
+
+type TeamShareInput struct {
+	ResourceType model.ResourceType
+	ResourceID   uuid.UUID
+	ExpiresAt    *time.Time
+	Password     string
+	MaxDownloads *int
+}
+
+func (s *TeamService) ListShares(ctx context.Context, actor, spaceID uuid.UUID) ([]ShareLinkDTO, error) {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, err
+	}
+	if role != model.TeamRoleOwner {
+		return nil, model.ErrForbidden
+	}
+	folderIDs, err := s.teamFolderIDSet(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	shares, err := s.shareService.ListByUser(ctx, space.OwnerUserID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]ShareLinkDTO, 0)
+	for _, share := range shares {
+		if s.shareInTeamFolderSet(ctx, share, folderIDs) {
+			result = append(result, share)
+		}
+	}
+	return result, nil
+}
+
+func (s *TeamService) CreateShare(ctx context.Context, actor, spaceID uuid.UUID, input TeamShareInput) (*ShareLinkDTO, error) {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, err
+	}
+	if role != model.TeamRoleOwner {
+		return nil, model.ErrForbidden
+	}
+	if input.ResourceType != model.ResourceTypeFile && input.ResourceType != model.ResourceTypeFolder {
+		return nil, model.ErrInvalidInput
+	}
+	switch input.ResourceType {
+	case model.ResourceTypeFolder:
+		if _, err := s.teamRepo.GetFolder(ctx, spaceID, input.ResourceID); err != nil {
+			return nil, err
+		}
+	case model.ResourceTypeFile:
+		file, err := s.fileRepo.GetByID(ctx, input.ResourceID, space.OwnerUserID)
+		if err != nil || file.IsDeleted || file.ParentFolderID == nil {
+			return nil, model.ErrNotFound
+		}
+		if _, err := s.teamRepo.GetFolder(ctx, spaceID, *file.ParentFolderID); err != nil {
+			return nil, err
+		}
+	}
+	return s.shareService.CreateShareLink(ctx, CreateShareInput{
+		UserID:       space.OwnerUserID,
+		ResourceType: input.ResourceType,
+		ResourceID:   input.ResourceID,
+		Permission:   model.SharePermissionRead,
+		ExpiresAt:    input.ExpiresAt,
+		Password:     input.Password,
+		MaxDownloads: input.MaxDownloads,
+	})
+}
+
+func (s *TeamService) RevokeShare(ctx context.Context, actor, spaceID, shareID uuid.UUID) error {
+	space, role, err := s.teamRepo.GetSpaceForUser(ctx, spaceID, actor)
+	if err != nil {
+		return err
+	}
+	if role != model.TeamRoleOwner {
+		return model.ErrForbidden
+	}
+	share, err := s.shareService.GetOwnedShare(ctx, shareID, space.OwnerUserID)
+	if err != nil {
+		return err
+	}
+	folderIDs, err := s.teamFolderIDSet(ctx, spaceID)
+	if err != nil {
+		return err
+	}
+	if !s.shareInTeamFolderSet(ctx, *share, folderIDs) {
+		return model.ErrNotFound
+	}
+	return s.shareService.Revoke(ctx, shareID, space.OwnerUserID)
+}
+
+func (s *TeamService) visibleFolderIDs(ctx context.Context, spaceID, actor uuid.UUID, membershipRole model.TeamRole, required model.TeamRole) (map[uuid.UUID]struct{}, []uuid.UUID, error) {
+	folders, err := s.teamRepo.ListAllFolders(ctx, spaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if actor != uuid.Nil && membershipRole == model.TeamRoleOwner {
+		ids := make([]uuid.UUID, len(folders))
+		visible := make(map[uuid.UUID]struct{}, len(folders))
+		for i, folder := range folders {
+			ids[i] = folder.ID
+			visible[folder.ID] = struct{}{}
+		}
+		return visible, ids, nil
+	}
+
+	permissions, err := s.teamRepo.ListFolderPermissionsForUser(ctx, spaceID, actor)
+	if err != nil {
+		return nil, nil, err
+	}
+	permissionByFolder := make(map[uuid.UUID]model.TeamRole, len(permissions))
+	for _, permission := range permissions {
+		permissionByFolder[permission.FolderID] = permission.Role
+	}
+	byID := make(map[uuid.UUID]*model.Folder, len(folders))
+	for _, folder := range folders {
+		byID[folder.ID] = folder
+	}
+
+	visible := make(map[uuid.UUID]struct{})
+	ids := make([]uuid.UUID, 0)
+	for _, folder := range folders {
+		role := effectiveRoleFromFolderMap(byID, permissionByFolder, membershipRole, folder)
+		if role.AtLeast(required) {
+			visible[folder.ID] = struct{}{}
+			ids = append(ids, folder.ID)
+		}
+	}
+	return visible, ids, nil
+}
+
+func effectiveRoleFromFolderMap(
+	folders map[uuid.UUID]*model.Folder,
+	permissions map[uuid.UUID]model.TeamRole,
+	membershipRole model.TeamRole,
+	folder *model.Folder,
+) model.TeamRole {
+	current := folder
+	for depth := 0; current != nil && depth < 256; depth++ {
+		if !current.InheritPermissions {
+			if role, ok := permissions[current.ID]; ok {
+				return role
+			}
+			return ""
+		}
+		if current.ParentFolderID == nil {
+			break
+		}
+		current = folders[*current.ParentFolderID]
+	}
+	return membershipRole
+}
+
+func (s *TeamService) teamFolderIDSet(ctx context.Context, spaceID uuid.UUID) (map[uuid.UUID]struct{}, error) {
+	folders, err := s.teamRepo.ListAllFoldersIncludingDeleted(ctx, spaceID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[uuid.UUID]struct{}, len(folders))
+	for _, folder := range folders {
+		ids[folder.ID] = struct{}{}
+	}
+	return ids, nil
+}
+
+func (s *TeamService) shareInTeamFolderSet(ctx context.Context, share ShareLinkDTO, folderIDs map[uuid.UUID]struct{}) bool {
+	if share.ResourceType == model.ResourceTypeFolder {
+		_, ok := folderIDs[share.ResourceID]
+		return ok
+	}
+	if share.ResourceID == uuid.Nil {
+		return false
+	}
+	// A file share belongs to the team when its parent folder is in the team.
+	// The owner-facing share DTO does not expose parent IDs, so query metadata
+	// only when a file share is otherwise a plausible team candidate.
+	file, err := s.fileRepo.GetByID(ctx, share.ResourceID, share.UserID)
+	if err != nil || file.ParentFolderID == nil {
+		return false
+	}
+	_, ok := folderIDs[*file.ParentFolderID]
+	return ok
 }

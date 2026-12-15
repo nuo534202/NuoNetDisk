@@ -2,7 +2,7 @@ openapi: "3.0.3"
 info:
   title: NuoNetDisk API
   description: Self-hosted cloud storage API
-  version: "0.4.0"
+  version: "0.5.0"
   contact:
     name: NuoNetDisk Team
 
@@ -213,6 +213,8 @@ components:
               team_download,
               team_preview,
               team_version_download,
+              team_restore,
+              team_purge,
             ]
         resource_type:
           {
@@ -430,6 +432,9 @@ components:
         parent_folder_id: { type: string, format: uuid, nullable: true }
         is_team_root: { type: boolean }
         inherit_permissions: { type: boolean }
+        is_deleted: { type: boolean }
+        deleted_at: { type: string, format: date-time, nullable: true }
+        expires_at: { type: string, format: date-time, nullable: true }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
@@ -877,6 +882,10 @@ components:
         id:
           type: string
           format: uuid
+        space_id:
+          type: string
+          format: uuid
+          description: Present for team search results.
         name:
           type: string
         size:
@@ -4213,6 +4222,378 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FileVersion" }
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/search:
+    get:
+      tags: [Teams]
+      summary: Search files and folders in a team space
+      operationId: searchTeamSpace
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: q
+          in: query
+          schema: {type: string, maxLength: 200}
+        - name: type
+          in: query
+          schema: {type: string, enum: [all, file, folder], default: all}
+        - name: category
+          in: query
+          schema: {type: string, enum: [image, video, audio, document, archive, other]}
+        - name: size_min
+          in: query
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: size_max
+          in: query
+          schema: {type: integer, format: int64, minimum: 0}
+        - name: updated_after
+          in: query
+          schema: {type: string, format: date-time}
+        - name: updated_before
+          in: query
+          schema: {type: string, format: date-time}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [name, size, created_at, updated_at], default: name}
+        - name: order
+          in: query
+          schema: {type: string, enum: [asc, desc], default: asc}
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team search results filtered by effective folder permissions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SearchResponse"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/media:
+    get:
+      tags: [Teams]
+      summary: List media files in a team space
+      operationId: listTeamMedia
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: type
+          in: query
+          schema: {type: string, enum: [image, video, audio]}
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Team media files filtered by effective folder permissions
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamFilePage"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/storage:
+    get:
+      tags: [Teams]
+      summary: Get storage usage for a team space
+      operationId: getTeamSpaceStorage
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Team storage usage; quota is null because quotas remain user-level
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/StorageUsage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/recycle-bin/files:
+    get:
+      tags: [Teams]
+      summary: List deleted team files
+      operationId: listDeletedTeamFiles
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Deleted team files
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamFilePage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/recycle-bin/folders:
+    get:
+      tags: [Teams]
+      summary: List deleted team folders
+      operationId: listDeletedTeamFolders
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - $ref: "#/components/parameters/PageOffset"
+        - $ref: "#/components/parameters/PageLimit"
+      responses:
+        "200":
+          description: Deleted team folders
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamFolderPage"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/recycle-bin/restore/file/{fileId}:
+    post:
+      tags: [Teams]
+      summary: Restore a deleted team file
+      operationId: restoreTeamFile
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: fileId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Restored team file
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/File"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /team-spaces/{spaceId}/recycle-bin/restore/folder/{folderId}:
+    post:
+      tags: [Teams]
+      summary: Restore a deleted team folder
+      operationId: restoreTeamFolder
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: folderId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Restored team folder
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/TeamFolder"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+        "409":
+          $ref: "#/components/responses/WriteConflict"
+
+  /team-spaces/{spaceId}/recycle-bin/file/{fileId}:
+    delete:
+      tags: [Teams]
+      summary: Permanently delete a team file
+      operationId: purgeTeamFile
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: fileId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: confirm
+          in: query
+          required: true
+          schema: {type: string, enum: [true]}
+      responses:
+        "204":
+          description: Team file purged
+        "202":
+          $ref: "#/components/responses/DeletionPending"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/recycle-bin/folder/{folderId}:
+    delete:
+      tags: [Teams]
+      summary: Permanently delete a team folder
+      operationId: purgeTeamFolder
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: folderId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: confirm
+          in: query
+          required: true
+          schema: {type: string, enum: [true]}
+      responses:
+        "204":
+          description: Team folder purged
+        "202":
+          $ref: "#/components/responses/DeletionPending"
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/shares:
+    get:
+      tags: [Teams]
+      summary: List share links for resources in a team space
+      operationId: listTeamShares
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Team share links
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ShareListResponse"}
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+    post:
+      tags: [Teams]
+      summary: Create a share link for a team resource
+      operationId: createTeamShare
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/CreateShareLinkRequest"}
+      responses:
+        "201":
+          description: Created team share link
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ShareLink"}
+        "400":
+          $ref: "#/components/responses/InvalidInput"
+        "401":
+          $ref: "#/components/responses/AuthenticationRequired"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ResourceNotFound"
+
+  /team-spaces/{spaceId}/shares/{shareId}:
+    delete:
+      tags: [Teams]
+      summary: Revoke a team share link
+      operationId: revokeTeamShare
+      security: [{BearerAuth: []}]
+      parameters:
+        - name: spaceId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: shareId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204":
+          description: Team share revoked
         "400":
           $ref: "#/components/responses/InvalidInput"
         "401":

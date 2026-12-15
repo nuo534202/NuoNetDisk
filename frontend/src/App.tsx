@@ -25,6 +25,9 @@ import TeamSpacePage from "./pages/TeamSpacePage";
 import TeamMembersPage from "./pages/TeamMembersPage";
 import TeamFolderPermissionsPage from "./pages/TeamFolderPermissionsPage";
 import TeamFileVersionsPage from "./pages/TeamFileVersionsPage";
+import TeamMediaPage from "./pages/TeamMediaPage";
+import TeamRecycleBinPage from "./pages/TeamRecycleBinPage";
+import TeamSharesPage from "./pages/TeamSharesPage";
 import PublicRequestPage from "./pages/PublicRequestPage";
 import OfflinePage from "./pages/OfflinePage";
 import PWAInstallPrompt from "./components/PWAInstallPrompt";
@@ -288,6 +291,30 @@ function AppRoutes() {
         element={
           <ProtectedRoute>
             <TeamMembersPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId/media"
+        element={
+          <ProtectedRoute>
+            <TeamMediaPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId/recycle-bin"
+        element={
+          <ProtectedRoute>
+            <TeamRecycleBinPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/team-spaces/:spaceId/shares"
+        element={
+          <ProtectedRoute>
+            <TeamSharesPage />
           </ProtectedRoute>
         }
       />

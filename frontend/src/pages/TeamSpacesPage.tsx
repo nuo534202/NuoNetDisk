@@ -49,7 +49,7 @@ export default function TeamSpacesPage() {
 
       <section className={styles.panel}>
         <h2>Create a space</h2>
-        <form onSubmit={createSpace}>
+        <form className={styles.inlineForm} onSubmit={createSpace}>
           <label>
             Name
             <input

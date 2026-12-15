@@ -23,6 +23,7 @@ const (
 
 type shareLinkStore interface {
 	Insert(ctx context.Context, link *model.ShareLink) error
+	GetByID(ctx context.Context, id uuid.UUID, userID uuid.UUID) (*model.ShareLink, error)
 	GetByToken(ctx context.Context, token string) (*model.ShareLink, error)
 	ListByUser(ctx context.Context, userID uuid.UUID) ([]*model.ShareLink, error)
 	IncrementDownloadCount(ctx context.Context, id uuid.UUID) error
@@ -545,6 +546,15 @@ func (s *ShareService) resolveSharedFolder(ctx context.Context, link *model.Shar
 		return nil, nil, model.ErrNotFound
 	}
 	return root, target, nil
+}
+
+func (s *ShareService) GetOwnedShare(ctx context.Context, shareID, userID uuid.UUID) (*ShareLinkDTO, error) {
+	link, err := s.shareRepo.GetByID(ctx, shareID, userID)
+	if err != nil {
+		return nil, err
+	}
+	dto := shareToDTO(link, s.resourceName(ctx, link))
+	return &dto, nil
 }
 
 func (s *ShareService) Revoke(ctx context.Context, shareID uuid.UUID, userID uuid.UUID) error {

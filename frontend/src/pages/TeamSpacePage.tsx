@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { teamService } from "../services/team";
-import type { File as AppFile, TeamFolder, TeamSpace } from "../types";
+import type {
+  File as AppFile,
+  SearchResultItem,
+  StorageUsage,
+  TeamFolder,
+  TeamSpace,
+} from "../types";
 import { errorMessage } from "../utils/errorMessage";
 import { formatSize } from "../utils/fileTypes";
 import styles from "./TeamPages.module.css";
@@ -22,9 +28,22 @@ export default function TeamSpacePage() {
   const [folderName, setFolderName] = useState("");
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [storage, setStorage] = useState<StorageUsage | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [searching, setSearching] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const parentId = crumbs[crumbs.length - 1]?.id ?? null;
   const canEdit = space?.role === "owner" || space?.role === "editor";
+
+  useEffect(() => {
+    let active = true;
+    teamService.storage(spaceId).then(
+      result => { if (active) setStorage(result); },
+      () => { if (active) setStorage(null); },
+    );
+    return () => { active = false; };
+  }, [spaceId, reloadKey]);
 
   useEffect(() => {
     let active = true;
@@ -63,6 +82,35 @@ export default function TeamSpacePage() {
 
   function navigateToCrumb(index: number) {
     setCrumbs((current) => current.slice(0, index + 1));
+    setSearchResults([]);
+  }
+
+  async function searchTeam(event: FormEvent) {
+    event.preventDefault();
+    const query = searchQuery.trim();
+    if (!query) {
+      setSearchResults([]);
+      return;
+    }
+    setSearching(true);
+    setError("");
+    try {
+      const result = await teamService.search(spaceId, { q: query, limit: 20 });
+      setSearchResults(result.items);
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  function openSearchFolder(item: SearchResultItem) {
+    if (item.type !== "folder") return;
+    setCrumbs([
+      { id: null, name: "Root" },
+      { id: item.id, name: item.name },
+    ]);
+    setSearchResults([]);
   }
 
   async function createFolder(event: FormEvent) {
@@ -153,14 +201,19 @@ export default function TeamSpacePage() {
       <header className={styles.header}>
         <div>
           <p className={styles.eyebrow}>Team space</p>
-          <h1>{space?.name ?? "Loading..."}</h1>
-          {space && <span className={styles.badge}>{space.role}</span>}
+          <div className={styles.titleRow}>
+            <h1>{space?.name ?? "Loading..."}</h1>
+            {space && <span className={styles.badge}>{space.role}</span>}
+          </div>
         </div>
         <div className={styles.headerActions}>
           <Link to="/team-spaces" className={styles.back}>
             All spaces
           </Link>
           <Link to={`/team-spaces/${spaceId}/members`}>Members</Link>
+          <Link to={`/team-spaces/${spaceId}/media`}>Media</Link>
+          <Link to={`/team-spaces/${spaceId}/recycle-bin`}>Recycle bin</Link>
+          <Link to={`/team-spaces/${spaceId}/shares`}>Shares</Link>
         </div>
       </header>
 
@@ -169,6 +222,7 @@ export default function TeamSpacePage() {
           <>
             <button
               type="button"
+              className={styles.primaryAction}
               onClick={() => fileInput.current?.click()}
               disabled={uploadProgress !== null}
             >
@@ -186,7 +240,24 @@ export default function TeamSpacePage() {
             </form>
           </>
         )}
+        <form onSubmit={searchTeam}>
+          <input
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            placeholder="Search this team space"
+            aria-label="Search this team space"
+          />
+          <button type="submit" disabled={searching}>
+            {searching ? "Searching..." : "Search"}
+          </button>
+        </form>
         <span className={styles.meta}>{space?.description}</span>
+        {storage && (
+          <span className={styles.meta}>
+            {formatSize(storage.used_bytes)} total · {formatSize(storage.active_bytes)} files ·{" "}
+            {formatSize(storage.history_bytes)} versions · {formatSize(storage.trash_bytes)} trash
+          </span>
+        )}
       </div>
       <input
         ref={fileInput}
@@ -232,6 +303,32 @@ export default function TeamSpacePage() {
           <p className={styles.empty}>This team folder is empty.</p>
         )}
 
+        {searchResults.length > 0 && (
+          <div className={styles.searchResults}>
+            {searchResults.map((item) => (
+              <div key={`${item.type}-${item.id}`} className={styles.searchResult}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (item.type === "folder") openSearchFolder(item);
+                  }}
+                >
+                  {item.name}
+                </button>
+                <span className={styles.meta}>
+                  {item.type} · {item.location}
+                  {item.size !== null ? ` · ${formatSize(item.size)}` : ""}
+                </span>
+                {item.type === "file" && (
+                  <a href={teamService.previewUrl(spaceId, item.id)} target="_blank" rel="noreferrer">
+                    Preview
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         <ul className={styles.rowList}>
           {parentId && (
             <li className={styles.row}>
@@ -260,6 +357,13 @@ export default function TeamSpacePage() {
                 </span>
               </div>
               <div className={styles.rowActions}>
+                {space?.role === "owner" && (
+                  <Link
+                    to={`/team-spaces/${spaceId}/shares?folder=${folder.id}&name=${encodeURIComponent(folder.name)}`}
+                  >
+                    Share
+                  </Link>
+                )}
                 {space?.role === "owner" && !folder.is_team_root && (
                   <Link
                     to={`/team-spaces/${spaceId}/folders/${folder.id}/permissions`}
@@ -302,6 +406,13 @@ export default function TeamSpacePage() {
                 <Link to={`/team-spaces/${spaceId}/files/${file.id}/versions`}>
                   Versions
                 </Link>
+                {space?.role === "owner" && (
+                  <Link
+                    to={`/team-spaces/${spaceId}/shares?file=${file.id}&name=${encodeURIComponent(file.name)}`}
+                  >
+                    Share
+                  </Link>
+                )}
                 {canEdit && (
                   <>
                     <button type="button" onClick={() => void renameFile(file)}>

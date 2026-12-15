@@ -21,6 +21,9 @@ NuoNetDisk is a self-hosted cloud storage platform. Upload, organize, and share 
 - **WebDAV** — Mount your drive from a desktop client using non-admin email and password credentials. Files stream through the same authorization, quota, version, and recycle-bin rules.
 - **Team spaces** — Create shared spaces with owner, editor, and viewer members. Team files use the owner's storage quota and keep the same streaming, version-history, preview, and recycle-bin guarantees.
 - **Folder permission inheritance** — Team folders inherit the space role by default. An owner can turn off inheritance on any non-root folder and grant explicit viewer or editor access; descendants use the nearest non-inheriting ancestor.
+- **Team search and media** — Search team files and folders and browse team media with effective folder permissions applied before results are returned.
+- **Team recycle bin and shares** — Editors can restore deleted team items, owners can permanently remove them, and owners can create, review, and revoke read-only team share links.
+- **Team storage visibility** — Team members can see active, version-history, recycle-bin, and pending-upload usage for their space.
 - **Recycle bin** — Deleted files and folders are soft-deleted with automatic expiration. Restore them before permanent deletion. Object-storage cleanup is queued and retried if RustFS is temporarily unavailable.
 - **Account management** — Register with email and password and update your display name, bio, gender, and avatar.
 - **JWT authentication** — Login state persists with rotating access and refresh tokens. Access tokens are bound to a revocable login session.
@@ -106,6 +109,7 @@ The admin panel provides:
 15. Install the site as a PWA from your mobile browser's install prompt for a standalone app shell.
 16. Open **Teams** to create a team space, invite members as viewers or editors, and upload files into a shared folder tree.
 17. As a team owner, choose **Permissions** on a non-root team folder to inherit the space role or set explicit member overrides.
+18. Use **Search this team space**, **Media**, **Recycle bin**, and **Shares** inside a team space to manage team content without leaving the team workflow.
 
 ## WebDAV
 
@@ -152,6 +156,8 @@ Default credentials and ports are set in `.env.example`. Change these before any
 - WebDAV requires Basic authentication for a non-admin account and is scoped to that user's drive.
 - Team resources enforce membership and effective folder permission on every read and write path; outsiders receive the same not-found response as nonexistent resources.
 - Team folders use explicit inheritance: the effective role comes from the nearest non-inheriting ancestor, or the space membership when every ancestor inherits.
+- Team search and media queries are filtered against the caller's effective folder permissions before metadata is returned.
+- Team share management and permanent deletion are restricted to the space owner; editors can restore deleted team items but cannot purge them.
 - Nginx access logs omit query strings, so bearer tokens passed by download links are not recorded.
 
 ## Architecture overview

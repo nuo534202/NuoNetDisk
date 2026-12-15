@@ -12,6 +12,7 @@ import (
 
 type SearchParams struct {
 	UserID        uuid.UUID
+	FolderIDs     []uuid.UUID
 	Query         string
 	ItemType      string
 	Category      string
@@ -146,6 +147,82 @@ func (r *SearchRepository) Search(ctx context.Context, params SearchParams) ([]S
 	defer rows.Close()
 
 	var result []SearchRow
+	for rows.Next() {
+		var row SearchRow
+		if err := rows.Scan(&row.ItemType, &row.ID, &row.Name, &row.Size, &row.MimeType,
+			&row.ParentFolderID, &row.CreatedAt, &row.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		result = append(result, row)
+	}
+	return result, total, rows.Err()
+}
+
+func (r *SearchRepository) SearchTeam(ctx context.Context, params SearchParams) ([]SearchRow, int, error) {
+	if len(params.FolderIDs) == 0 {
+		return []SearchRow{}, 0, nil
+	}
+	pattern := "%" + EscapeLikePattern(params.Query) + "%"
+	fileWhere := fileSearchWhere + " AND parent_folder_id = ANY($10::uuid[])"
+	folderWhere := folderSearchWhere + " AND id = ANY($10::uuid[])"
+
+	countQuery := fmt.Sprintf(`
+		SELECT COUNT(*) FROM (
+			SELECT id FROM files WHERE %s
+			UNION ALL
+			SELECT id FROM folders WHERE %s
+		) items`, fileWhere, folderWhere)
+	var total int
+	if err := r.pool.QueryRow(ctx, countQuery,
+		params.UserID, params.Query, pattern, params.ItemType, params.Category,
+		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.FolderIDs,
+	).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	sortExprs := map[string]string{
+		"name":       "lower(name)",
+		"size":       "size",
+		"created_at": "created_at",
+		"updated_at": "updated_at",
+	}
+	sortExpr, ok := sortExprs[params.Sort]
+	if !ok {
+		sortExpr = sortExprs["name"]
+	}
+	order := "ASC"
+	if strings.EqualFold(params.Order, "desc") {
+		order = "DESC"
+	}
+	orderBy := fmt.Sprintf("%s %s", sortExpr, order)
+	if params.Sort == "size" {
+		orderBy = fmt.Sprintf("size %s NULLS LAST", order)
+	}
+
+	query := fmt.Sprintf(`
+		SELECT item_type, id, name, size, mime_type, parent_folder_id, created_at, updated_at
+		FROM (
+			SELECT 'file' AS item_type, id, name, size, mime_type, parent_folder_id, created_at, updated_at
+			FROM files WHERE %s
+			UNION ALL
+			SELECT 'folder' AS item_type, id, name, NULL::bigint AS size, NULL::varchar AS mime_type,
+			       parent_folder_id, created_at, updated_at
+			FROM folders WHERE %s
+		) items
+		ORDER BY %s, id ASC
+		OFFSET $11 LIMIT $12`, fileWhere, folderWhere, orderBy)
+
+	rows, err := r.pool.Query(ctx, query,
+		params.UserID, params.Query, pattern, params.ItemType, params.Category,
+		params.SizeMin, params.SizeMax, params.UpdatedAfter, params.UpdatedBefore, params.FolderIDs,
+		params.Offset, params.Limit,
+	)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	result := make([]SearchRow, 0)
 	for rows.Next() {
 		var row SearchRow
 		if err := rows.Scan(&row.ItemType, &row.ID, &row.Name, &row.Size, &row.MimeType,

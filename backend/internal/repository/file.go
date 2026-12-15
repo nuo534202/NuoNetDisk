@@ -316,3 +316,51 @@ func (r *FileRepository) ListMedia(ctx context.Context, userID uuid.UUID, mediaT
 	}
 	return files, total, rows.Err()
 }
+
+func (r *FileRepository) ListTeamMedia(ctx context.Context, ownerID uuid.UUID, folderIDs []uuid.UUID, mediaType string, offset, limit int) ([]*model.File, int, error) {
+	if len(folderIDs) == 0 {
+		return []*model.File{}, 0, nil
+	}
+	condition := "mime_type LIKE 'image/%' OR mime_type LIKE 'video/%' OR mime_type LIKE 'audio/%'"
+	switch mediaType {
+	case "":
+	case "image":
+		condition = "mime_type LIKE 'image/%'"
+	case "video":
+		condition = "mime_type LIKE 'video/%'"
+	case "audio":
+		condition = "mime_type LIKE 'audio/%'"
+	default:
+		return nil, 0, model.ErrInvalidInput
+	}
+
+	var total int
+	err := r.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM files
+		WHERE user_id = $1 AND parent_folder_id = ANY($2) AND NOT is_deleted AND (`+condition+`)`,
+		ownerID, folderIDs).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+fileColumns+`
+		FROM files
+		WHERE user_id = $1 AND parent_folder_id = ANY($2) AND NOT is_deleted AND (`+condition+`)
+		ORDER BY updated_at DESC, id DESC
+		OFFSET $3 LIMIT $4`, ownerID, folderIDs, offset, limit)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	files := make([]*model.File, 0)
+	for rows.Next() {
+		file, err := scanFile(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		files = append(files, file)
+	}
+	return files, total, rows.Err()
+}

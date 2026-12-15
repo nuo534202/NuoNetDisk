@@ -79,7 +79,8 @@ func main() {
 		uploadRequestRepo, folderRepo, activityRepo, cfg.MaxUploadSize, cfg.MaxShareTTL,
 	)
 	teamService := service.NewTeamService(
-		teamRepo, userRepo, fileRepo, folderRepo, fileService, folderService, activityRepo,
+		teamRepo, userRepo, fileRepo, folderRepo, searchRepo, fileService, folderService,
+		recycleBinService, shareService, activityRepo,
 	)
 	webDAVService := service.NewWebDAVService(
 		fileService, folderService, fileRepo, folderRepo, minioStorage, cfg.MaxUploadSize,
@@ -229,6 +230,18 @@ func main() {
 				teamSpaces.GET("/:spaceId/files/:fileId/preview", teamHandler.PreviewFile)
 				teamSpaces.GET("/:spaceId/files/:fileId/versions", teamHandler.ListVersions)
 				teamSpaces.POST("/:spaceId/files/:fileId/versions", teamHandler.UploadVersion)
+				teamSpaces.GET("/:spaceId/search", teamHandler.Search)
+				teamSpaces.GET("/:spaceId/media", teamHandler.ListMedia)
+				teamSpaces.GET("/:spaceId/storage", teamHandler.Storage)
+				teamSpaces.GET("/:spaceId/recycle-bin/files", teamHandler.ListDeletedFiles)
+				teamSpaces.GET("/:spaceId/recycle-bin/folders", teamHandler.ListDeletedFolders)
+				teamSpaces.POST("/:spaceId/recycle-bin/restore/file/:fileId", teamHandler.RestoreFile)
+				teamSpaces.POST("/:spaceId/recycle-bin/restore/folder/:folderId", teamHandler.RestoreFolder)
+				teamSpaces.DELETE("/:spaceId/recycle-bin/file/:fileId", teamHandler.PurgeFile)
+				teamSpaces.DELETE("/:spaceId/recycle-bin/folder/:folderId", teamHandler.PurgeFolder)
+				teamSpaces.GET("/:spaceId/shares", teamHandler.ListShares)
+				teamSpaces.POST("/:spaceId/shares", teamHandler.CreateShare)
+				teamSpaces.DELETE("/:spaceId/shares/:shareId", teamHandler.RevokeShare)
 				teamSpaces.GET("/:spaceId/files/:fileId/versions/:version/download", teamHandler.DownloadVersion)
 				teamSpaces.POST("/:spaceId/files/:fileId/versions/:version/restore", teamHandler.RestoreVersion)
 			}

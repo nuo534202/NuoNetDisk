@@ -39,6 +39,12 @@ func (s *FileService) ReserveUpload(ctx context.Context, userID uuid.UUID, size 
 	return key, reserved, err
 }
 
+func (s *FileService) ReserveTeamUpload(ctx context.Context, userID, spaceID uuid.UUID, size int64) (string, int64, error) {
+	key := "objects/" + uuid.NewString()
+	reserved, err := s.storageRepo.ReserveForSpace(ctx, userID, spaceID, key, size, false)
+	return key, reserved, err
+}
+
 func (s *FileService) ReleaseUpload(ctx context.Context, key string, attempted bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()

@@ -4,6 +4,9 @@ import type {
   File as AppFile,
   FileVersion,
   PaginatedResponse,
+  SearchResultItem,
+  ShareLink,
+  StorageUsage,
   TeamFolder,
   TeamFolderPermissions,
   TeamMember,
@@ -15,7 +18,7 @@ export interface TeamFolderPermissionInput {
   role: "editor" | "viewer";
 }
 
-export const teamService = {
+const baseTeamService = {
   spaces: (offset = 0, limit = 20) =>
     api.get<PaginatedResponse<TeamSpace>>(
       `/team-spaces?${pageQuery(offset, limit)}`,
@@ -167,4 +170,87 @@ export const teamService = {
     getDownloadUrl(
       `/team-spaces/${spaceId}/files/${fileId}/versions/${number}/download`,
     ),
+};
+
+export interface TeamSearchParams {
+  q?: string;
+  type?: "all" | "file" | "folder";
+  category?: string;
+  size_min?: number;
+  size_max?: number;
+  updated_after?: string;
+  updated_before?: string;
+  sort?: string;
+  order?: "asc" | "desc";
+  offset?: number;
+  limit?: number;
+}
+
+export interface CreateTeamShareInput {
+  resource_type: "file" | "folder";
+  resource_id: string;
+  permission: "read";
+  expires_at?: string | null;
+  password?: string;
+  max_downloads?: number | null;
+}
+
+function teamPageQuery(offset = 0, limit = 20) {
+  return new URLSearchParams({ offset: String(offset), limit: String(limit) });
+}
+
+export const teamService = {
+  ...baseTeamService,
+  search: (spaceId: string, params: TeamSearchParams = {}) => {
+    const query = new URLSearchParams();
+    if (params.q) query.set("q", params.q);
+    if (params.type) query.set("type", params.type);
+    if (params.category) query.set("category", params.category);
+    if (params.size_min !== undefined) query.set("size_min", String(params.size_min));
+    if (params.size_max !== undefined) query.set("size_max", String(params.size_max));
+    if (params.updated_after) query.set("updated_after", params.updated_after);
+    if (params.updated_before) query.set("updated_before", params.updated_before);
+    if (params.sort) query.set("sort", params.sort);
+    if (params.order) query.set("order", params.order);
+    query.set("offset", String(params.offset ?? 0));
+    query.set("limit", String(params.limit ?? 20));
+    return api.get<PaginatedResponse<SearchResultItem>>(
+      `/team-spaces/${spaceId}/search?${query}`
+    );
+  },
+
+  media: (spaceId: string, type?: "image" | "video" | "audio", offset = 0, limit = 20) => {
+    const query = teamPageQuery(offset, limit);
+    if (type) query.set("type", type);
+    return api.get<PaginatedResponse<AppFile>>(`/team-spaces/${spaceId}/media?${query}`);
+  },
+
+  storage: (spaceId: string) => api.get<StorageUsage>(`/team-spaces/${spaceId}/storage`),
+
+  recycleFiles: (spaceId: string, offset = 0, limit = 100) =>
+    api.get<PaginatedResponse<AppFile>>(`/team-spaces/${spaceId}/recycle-bin/files?${teamPageQuery(offset, limit)}`),
+
+  recycleFolders: (spaceId: string, offset = 0, limit = 100) =>
+    api.get<PaginatedResponse<TeamFolder>>(`/team-spaces/${spaceId}/recycle-bin/folders?${teamPageQuery(offset, limit)}`),
+
+  restoreRecycleFile: (spaceId: string, fileId: string) =>
+    api.post<AppFile>(`/team-spaces/${spaceId}/recycle-bin/restore/file/${fileId}`),
+
+  restoreRecycleFolder: (spaceId: string, folderId: string) =>
+    api.post<TeamFolder>(`/team-spaces/${spaceId}/recycle-bin/restore/folder/${folderId}`),
+
+  purgeRecycleFile: (spaceId: string, fileId: string) =>
+    api.del<{ pending?: boolean }>(`/team-spaces/${spaceId}/recycle-bin/file/${fileId}?confirm=true`),
+
+  purgeRecycleFolder: (spaceId: string, folderId: string) =>
+    api.del<{ pending?: boolean }>(`/team-spaces/${spaceId}/recycle-bin/folder/${folderId}?confirm=true`),
+
+  shares: (spaceId: string) =>
+    api.get<{ items: ShareLink[]; total: number }>(`/team-spaces/${spaceId}/shares`),
+
+  createShare: (spaceId: string, input: CreateTeamShareInput) =>
+    api.post<ShareLink>(`/team-spaces/${spaceId}/shares`, input),
+
+  revokeShare: (spaceId: string, shareId: string) =>
+    api.del<void>(`/team-spaces/${spaceId}/shares/${shareId}`),
 };

@@ -20,6 +20,7 @@
 - WebDAV access for non-admin users with streaming uploads, quota reservations, version-preserving overwrites, recycle-bin deletes, move/rename, and single-file copy.
 - Team spaces with owner, editor, and viewer roles; owner-managed membership; shared folder trees; team file versions; and space deletion through the owner's recycle bin.
 - Explicit folder permission inheritance: team folders inherit the space role by default, while non-root folders can define member overrides that apply to their descendants.
+- Team experience completion: permission-aware team search, team media library, team storage usage, team recycle bin with restore/purge, and owner-managed read-only team share links.
 
 ### Security
 
@@ -35,6 +36,7 @@
 - WebDAV Basic authentication is restricted to non-admin users and verifies declared PUT body lengths before committing metadata.
 - Every team read and write resolves membership plus the nearest non-inheriting folder permission before accessing metadata or object storage.
 - Removing a team member also removes that member's folder permission overrides from the affected team space.
+- Team search and media results are filtered by effective folder permissions, and owner-only team share and purge actions are enforced server-side.
 
 ### Infrastructure
 

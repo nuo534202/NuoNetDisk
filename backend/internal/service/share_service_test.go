@@ -23,6 +23,13 @@ type fakeShareLinkStore struct {
 
 func (f *fakeShareLinkStore) Insert(context.Context, *model.ShareLink) error { return nil }
 
+func (f *fakeShareLinkStore) GetByID(_ context.Context, id uuid.UUID, _ uuid.UUID) (*model.ShareLink, error) {
+	if f.link == nil || f.link.ID != id {
+		return nil, model.ErrNotFound
+	}
+	return f.link, nil
+}
+
 func (f *fakeShareLinkStore) GetByToken(_ context.Context, token string) (*model.ShareLink, error) {
 	if f.link == nil || f.link.Token != token {
 		return nil, model.ErrNotFound
